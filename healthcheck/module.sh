@@ -34,7 +34,9 @@ module_install() {
       break
     fi
   done
-  state="$(systemctl --user is-enabled "$HC_UNIT.timer" 2>/dev/null)/$(systemctl --user is-active "$HC_UNIT.timer" 2>/dev/null)"
+  # is-enabled / is-active exit non-zero for "disabled" / "inactive" — the very
+  # state of a new machine. Under inherit_errexit that would end the install.
+  state="$(systemctl --user is-enabled "$HC_UNIT.timer" 2>/dev/null || true)/$(systemctl --user is-active "$HC_UNIT.timer" 2>/dev/null || true)"
   if [[ $state == enabled/active ]]; then
     _record unchanged systemd "systemd --user: $HC_UNIT.timer enabled, active"
     return 0

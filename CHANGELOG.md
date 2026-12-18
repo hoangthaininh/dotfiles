@@ -7,7 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `./install` stopped at the healthcheck module on a machine whose health check timer was not enabled yet — every new machine, including through the bootstrap (since 0.1.0). `systemctl is-enabled`/`is-active` exit non-zero for "disabled"/"inactive", and `$( )` keeps errexit since 0.1.0; every test ran without systemd, so none saw it.
+
 ### Changed
+
+- New tests drive the systemd paths through a fake `systemctl`: masking the racing `ssh-agent.socket`, `SSH_AUTH_SOCK` for gcr, enabling the timer, reloading changed units, a stopped timer, a headless machine; the real user manager is never touched.
 
 - CI runs the mutation test, its slowest job, as three shards side by side (`MUTATION_SHARD=k/n`); together they are the whole list, each mutant once.
 
