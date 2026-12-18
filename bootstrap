@@ -19,6 +19,9 @@
 #   --restart            forget which steps are done
 # Every step can be run again: after a failure, run the same command.
 # The release tag is verified against the signing keys embedded below.
+# Test hooks (environment; the test suite only, each announced when set):
+# BOOTSTRAP_REPO, BOOTSTRAP_ALLOWED_SIGNERS, BOOTSTRAP_DISPLAY_MANAGER,
+# DOTFILES_ALLOW_ROOT.
 
 # The whole script is one function called on the LAST line: a download cut
 # short runs nothing. Its steps are inner functions run through `step`.
@@ -128,6 +131,12 @@ main() {
   fi
   say "dotfiles bootstrap — engine in $dir, profile: $profile${version:+, version $version}"
   info "machine: $machine ($why)"
+  # A hook replaces part of the trust anchor (where the engine comes from, which
+  # keys may sign it): never silently.
+  local hook
+  for hook in BOOTSTRAP_REPO BOOTSTRAP_ALLOWED_SIGNERS BOOTSTRAP_DISPLAY_MANAGER DOTFILES_ALLOW_ROOT; do
+    [[ -z ${!hook:-} ]] || info "WARNING: test override in the environment: $hook=${!hook} — unset it unless you are testing"
+  done
   ((dry)) && info "(dry run: nothing will change)"
 
   # --- 1. packages (the only sudo) ---------------------------------------------------

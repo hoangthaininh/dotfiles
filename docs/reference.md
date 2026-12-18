@@ -86,6 +86,9 @@ Usage: bootstrap [options]
   --restart            forget which steps are done
 Every step can be run again: after a failure, run the same command.
 The release tag is verified against the signing keys embedded below.
+Test hooks (environment; the test suite only, each announced when set):
+BOOTSTRAP_REPO, BOOTSTRAP_ALLOWED_SIGNERS, BOOTSTRAP_DISPLAY_MANAGER,
+DOTFILES_ALLOW_ROOT.
 ```
 
 ### `dotfiles`

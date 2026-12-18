@@ -7,8 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `./install --headless --list` was accepted and ignored `--headless`; it is refused like `--headless` without `--deps`.
+
 ### Changed
 
+- The bootstrap prints a warning for each test hook set in the environment (`BOOTSTRAP_REPO`, `BOOTSTRAP_ALLOWED_SIGNERS`, …): a replaced source or trust anchor is never silent.
 - README: a complete guide to setting up a new machine — what to have ready, the one command with `--profile` and `--dir`, what it asks and in which order, what is left afterwards, and how to update a machine that has dotfiles already.
 
 ## [0.2.3] - 2026-12-18

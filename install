@@ -77,10 +77,7 @@ while (($#)); do
     --check) DOTFILES_MODE=check ;;
     --no-systemd) NO_SYSTEMD=1 ;;
     -v | --verbose) DOTFILES_VERBOSE=1 ;;
-    -l | --list)
-      list_modules
-      exit 0
-      ;;
+    -l | --list) want_list=1 ;;
     --deps) want_deps=1 ;;
     --headless) headless=1 ;;
     -h | --help)
@@ -99,6 +96,10 @@ done
 ((${#mods[@]})) || mods=("${DEFAULT_MODULES[@]}")
 check_modules "${mods[@]}"
 ((!headless)) || [[ -n ${want_deps:-} ]] || die "--headless goes with --deps (the modules adapt to a headless machine by themselves)"
+if [[ -n ${want_list:-} ]]; then
+  list_modules
+  exit 0
+fi
 if [[ -n ${want_deps:-} ]]; then
   deps_of "${mods[@]}"
   exit 0
