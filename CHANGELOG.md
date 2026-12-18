@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-18
+
 ### Fixed
 
 - The bootstrap, run on a machine set up already from another directory, cloned a second engine and moved every link to it, so edits to the first engine stopped counting. It now refuses, names the existing engine, and gives the update command (`git pull --ff-only && ./install`) or `--dir` to re-run it there.
@@ -76,7 +78,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hoangthaininh/dotfiles/compare/v0.1.0...v0.2.0
