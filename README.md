@@ -11,7 +11,12 @@ Linux workstation configuration (Ubuntu 26.04), built to be **verifiable**: ever
 
 ## Quick start
 
-On a new machine, follow the [machine guide](docs/guide.md#set-up-a-new-machine) (clone, packages, keys, install, verify).
+On a new Ubuntu machine, one command ([what it does](docs/guide.md#in-one-command)):
+
+```bash
+bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
+```
+
 On a machine that already has the repo:
 
 ```bash

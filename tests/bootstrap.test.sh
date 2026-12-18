@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# bootstrap (ADR 0037): safe to download (one function, called on the last
+# line), carries the release signers of .github/allowed_signers, runs only a
+# release whose tag a known key signed, and sets up a machine end to end —
+# resumably. Runs on a local copy of the engine, in a throwaway $HOME, without
+# sudo or systemd.
+# shellcheck source=helpers.sh
+source "$(dirname -- "$0")/helpers.sh"
+B=$REPO/bootstrap
+
+# --- the file itself ---------------------------------------------------------------------
+assert_eq "$(tail -n1 "$B")" 'main "$@"' "the last line runs everything (a partial download runs nothing)"
+assert_eq "$(grep -c '^main "\$@"$' "$B")" 1 "main is called once"
+diff <(sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/{s/^#: //p}' "$B") \
+  <(grep -v '^#' "$REPO/.github/allowed_signers" | grep .) >/dev/null \
+  || fail "the signers embedded in bootstrap differ from .github/allowed_signers"
+assert_contains "$("$B" --help)" "bash <(curl -fsSL" "help shows the one command"
+
+# --- an engine to install: this tree, with a release tag signed by a test key ----------
+# The tree is copied BEFORE t_home: t_home ignores the system git config,
+# where CI containers trust the checkout (safe.directory).
+src=$(t_tmpdir)
+git -C "$REPO" ls-files -z --cached --others --exclude-standard \
+  | (cd "$REPO" && xargs -0 cp --parents -a -t "$src")
+[[ -x $src/bootstrap && -x $src/install ]] || fail "the engine copy is incomplete"
+t_home
+export NO_SYSTEMD=1 # never the real user's systemd
+key=$(t_tmpdir)/release
+ssh-keygen -q -t ed25519 -N '' -C t -f "$key"
+signers=$(t_tmpdir)/signers
+echo "rel@test.invalid namespaces=\"git\" $(cut -d' ' -f1,2 "$key.pub")" >"$signers"
+g() { git -C "$src" -c user.name=R -c user.email=rel@test.invalid -c gpg.format=ssh -c user.signingkey="$key.pub" "$@"; }
+g init -q -b main
+g add -A
+g -c commit.gpgsign=true commit -q -m "release"
+g -c tag.gpgsign=true tag -a v9.9.9 -m v9.9.9
+export BOOTSTRAP_REPO=$src BOOTSTRAP_ALLOWED_SIGNERS=$signers
+
+# --- dry run: nothing changes ---------------------------------------------------------
+dir=$HOME/engine
+out=$("$B" --dry-run --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "dry run failed: $out"
+[[ ! -e $dir ]] || fail "--dry-run created the engine directory"
+
+# --- the whole machine, unattended ------------------------------------------------------
+out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "bootstrap failed: $out"
+assert_contains "$out" "engine: v9.9.9 (signature verified)" "the release is verified"
+assert_eq "$(git -C "$dir" describe --tags)" v9.9.9 "the engine is at the release"
+assert_eq "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" main "on main, so updates can fast-forward"
+grep -qx 'PROFILE_PATH=examples/profile' "$DOTFILES_LOCAL_ENV" || fail "the example profile was not selected"
+[[ -L $HOME/.config/zsh && -f $HOME/.ssh/config && -L $HOME/.local/bin/dotfiles ]] || fail "install did not run"
+if [[ $(getent passwd "$(id -un)" | cut -d: -f7) != */zsh ]]; then
+  assert_contains "$out" "left for you: make zsh your login shell" "the login shell is left to the person under --yes"
+else
+  [[ $out != *"make zsh your login shell"* ]] || fail "asked to change a login shell that is zsh already"
+fi
+assert_contains "$out" "left for you: log out and back in" "the final steps are listed"
+
+# --- resumable: a second run does nothing twice -----------------------------------------
+out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "second run failed: $out"
+assert_contains "$out" "Install (./install): done before" "a done step is skipped"
+
+# --- an unsigned or foreign release is refused, before anything runs --------------------
+t_home
+export NO_SYSTEMD=1
+evil=$(t_tmpdir)/evil
+ssh-keygen -q -t ed25519 -N '' -C t -f "$evil"
+g -c tag.gpgsign=true -c user.signingkey="$evil.pub" tag -a v9.9.10 -m v9.9.10
+out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "a release signed by an unknown key was run"
+assert_contains "$out" "release v9.9.10 is NOT signed by a known release key" "foreign signature refused"
+[[ ! -e $HOME/.ssh/config ]] || fail "something was installed from an unverified release"
+
+# --- options ------------------------------------------------------------------------
+"$B" --yes --no-sudo --dir "$HOME/x" >/dev/null 2>&1 && fail "--yes without --profile was accepted"
+"$B" --yes --no-sudo --profile 'not a repo' >/dev/null 2>&1 && fail "a bad --profile was accepted"
+echo "bootstrap: ok"

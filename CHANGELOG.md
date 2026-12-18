@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 - `profile.conf` in a profile layer: its format (`[profile] schema`) and where identity directories go (`[workspace] root`); a layer written for a newer engine is refused instead of half-read ([ADR 0035](docs/adr/0035-profile-format-v1.md)).
 - An identity file may carry its commit `email`; `EMAIL_<ID>` in `local.env` still wins.
+- **`bootstrap`: a new Ubuntu machine in one command** — `bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)`. Packages (the only `sudo`), the latest release after verifying its tag signature, your profile (existing, new with questions, or the example), keys with passphrases, `./install`, key registration on GitHub, zsh as login shell, the doctor; resumable; `--yes` for unattended machines. Releases now carry the `bootstrap` file ([ADR 0037](docs/adr/0037-bootstrap.md)).
+- `dotfiles identity register <id>`: add an existing identity's key to its GitHub account (authentication and signing).
 - `dotfiles`, one command on your `PATH`: `dotfiles identity add` asks for a name and an e-mail and derives the rest (id, directory learned from your identities, commit name and noreply e-mail from the GitHub account, key with a passphrase), validates every answer and lets the engine check the file before it is kept; `identity list`; `identity remove` keeps old signatures verifiable. Every question has a flag; `--yes` asks nothing ([ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)).
 
 ### Changed

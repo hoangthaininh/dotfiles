@@ -105,7 +105,8 @@ Out of scope: the forges' own security, the operating system and its packages, f
 | The installer writes outside `$HOME` | Every write goes through `lib/fs.sh`: confined to `$HOME`, no `.`/`..`, never through a symlink, `-T` on every `cp`/`mv`/`ln` | `tests/lib.test.sh`; ADR 0024 |
 | A failed or partial run leaves a broken machine | Atomic replacement, backups, `./restore`, a lock against concurrent writers, unknown modules rejected before any runs | `tests/restore.test.sh`, `tests/idempotency.test.sh` |
 | Personal data leaks into the repository | Privacy test (e-mails, tailnet names, keys), gitleaks, data kept in profile layers and `local.env` | `tests/privacy.test.sh`; CI |
-| A CI action is replaced upstream | Actions pinned by commit SHA; read-only token | `.github/workflows/ci.yml` |
+| A CI action is replaced upstream | Actions pinned by commit SHA, lint images by digest; read-only tokens except the release job; workflows linted by actionlint and zizmor | `.github/workflows/`; ADR 0034 |
+| A tampered or foreign release is installed | Releases are signed tags; CI checks the signature against `.github/allowed_signers`; the bootstrap refuses a tag no embedded key signed; tags cannot be moved or deleted | `tests/bootstrap.test.sh` (a tag signed by an unknown key is refused before anything runs) |
 | A silent change in behaviour | Doctor invariants checked monthly; every invariant has a mutant that must die for its own reason | `tests/mutation.test.sh`; ADR 0029 |
 
 ## Residual risks
@@ -116,7 +117,7 @@ Known, accepted, or planned — not covered by a control above.
 |---|---|
 | An AI agent running as the user can read key files and the age identity | Reduced, not closed: the agents module denies Claude Code's file tools (and the shell readers it recognises) access to private keys, the age directory and `local.env`, and states the rule for every agent; a program that opens files itself is not blocked, and Codex has no equivalent setting here. Passphrases still make a copied key useless on its own |
 | Code running as the user while the agent holds unlocked keys can *use* them | Accepted: inherent to agents; mitigated by unlocking per session and Vigilant mode on GitHub |
-| Engine releases are not signed and verified before running | Planned: signed tags verified by the bootstrap (Phase 2, M3–M4) |
+| The bootstrap script itself is fetched over TLS from GitHub, unverified | Accepted: verifying a download needs something already trusted. The bootstrap then verifies the release tag against the keys it carries, and the release's checksums and provenance can be checked independently ([ADR 0037](adr/0037-bootstrap.md)) |
 | A compromised dependency (apt package, `gh`, `starship`…) | Accepted: the distribution is trusted; versions are not pinned |
 | Environment variables, including decrypted secrets, reach every child process of a directory's shell | Accepted: the scope of direnv ([secrets.md](secrets.md)) |
 | A lost machine with an unlocked session | Out of scope: screen lock and full-disk encryption are prerequisites |

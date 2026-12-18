@@ -99,8 +99,8 @@ ci-test: ## CI job: every test but mutation, under kcov (tests and coverage in o
 ci-mutation: ## CI job: the mutation test
 	@tests/run mutation
 
-ci-e2e: ## CI job: end to end as a real user (only in a throwaway container)
-	@.github/ci/e2e-real-home.sh
+ci-e2e: ## CI job: end to end as a real user, and the bootstrap with real sudo (throwaway container only)
+	@.github/ci/e2e-real-home.sh && .github/ci/bootstrap-real.sh
 
 ci-secrets: ## CI job: gitleaks over every commit
 	@gitleaks detect --source . --redact --no-banner

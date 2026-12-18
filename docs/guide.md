@@ -46,7 +46,22 @@ make check           # before every commit: lint + all tests
 
 ## Set up a new machine
 
-Ubuntu 26.04, a user account, and a desktop session. Allow about 30 minutes, most of it waiting on GitHub web pages.
+Ubuntu 26.04, a user account, and a desktop session.
+
+### In one command
+
+```bash
+bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
+```
+
+It asks which profile to use — your existing private one (`owner/repo`, cloned with `gh`), a `new` one made with questions, or the fictional `example` to try — then installs the packages (the only `sudo`), clones **the latest release after verifying its tag signature** against the release keys it carries, sets up your profile, creates each identity's key with a passphrase, runs `./install`, offers to register the keys on GitHub and to make zsh your login shell, and runs the doctor.
+It lists at the end what only you can do (log out and back in; Vigilant mode on GitHub).
+If something fails, run the same command again: finished steps are skipped.
+Options: `--help`; for an unattended machine, `--yes --profile <owner/repo> [--register]`. Design: [ADR 0037](adr/0037-bootstrap.md).
+
+### By hand
+
+The steps the bootstrap automates, for when you want to see or change each one:
 
 ```text
 clone the engine → packages → your profile → keys → local.env → ./install → log out/in → register keys, gh login → ./doctor → remotes to SSH

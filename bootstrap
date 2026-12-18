@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# bootstrap — set up a new Ubuntu machine with dotfiles, in one command (ADR 0037):
+#
+#   bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
+#
+# Usage: bootstrap [options]
+#   --profile REPO       your profile: owner/repo (private; cloned with gh)
+#   --profile new        make a new profile with questions (dotfiles identity add)
+#   --profile example    the fictional example profile, to try the engine
+#   --dir PATH           where the engine goes (default: ~/.local/share/dotfiles)
+#   --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
+#   --register           add each identity's key to its GitHub account (with --yes)
+#   --no-sudo            skip the package step (the packages are installed already)
+#   --yes                ask nothing; whatever needs a person is listed at the end
+#   --dry-run            print the plan; change nothing
+#   --restart            forget which steps are done
+# Every step can be run again: after a failure, run the same command.
+# The release tag is verified against the signing keys embedded below.
+
+# The whole script is one function called on the LAST line: a download cut
+# short runs nothing. Its steps are inner functions run through `step`.
+# shellcheck disable=SC2329  # step functions are called through step(), by name
+main() {
+  set -euo pipefail
+  shopt -s inherit_errexit
+
+  local REPO=${BOOTSTRAP_REPO:-https://github.com/hoangthaininh/dotfiles.git}
+  local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0
+  local state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/bootstrap
+  local -a manual=()
+
+  say() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
+  info() { printf '    %s\n' "$*" >&2; }
+  die() {
+    printf '\033[31merror:\033[0m %s\n' "$*" >&2
+    exit 1
+  }
+  usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+  ask_yn() { # ask_yn <question> — y/n on the terminal; "no" under --yes
+    local a
+    ((yes)) && return 1
+    [[ -r /dev/tty ]] || return 1
+    printf '    %s [Y/n] ' "$1" >/dev/tty
+    IFS= read -r a </dev/tty || return 1
+    [[ -z $a || ${a,,} == y* ]]
+  }
+  done_() { [[ -e $state/$1.done ]]; }
+  mark() { mkdir -p "$state" && : >"$state/$1.done"; }
+  step() { # step <name> <description> <function> — run once, resumably
+    if done_ "$1"; then
+      info "$2: done before"
+      return 0
+    fi
+    say "$2"
+    ((dry)) && return 0
+    "$3"
+    mark "$1"
+  }
+
+  while (($#)); do
+    case $1 in
+      --profile) profile=${2:?--profile needs owner/repo, new or example} && shift ;;
+      --dir) dir=${2:?--dir needs a path} && shift ;;
+      --version) version=${2:?--version needs vX.Y.Z or main} && shift ;;
+      --register) register=1 ;;
+      --no-sudo) sudo=0 ;;
+      --yes) yes=1 ;;
+      --dry-run) dry=1 ;;
+      --restart) rm -rf "$state" ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      *) die "unknown option: $1 (see --help)" ;;
+    esac
+    shift
+  done
+  dir=${dir/#\~/$HOME}
+  [[ $dir == /* ]] || die "--dir must be an absolute path or ~/…"
+
+  # --- preflight ------------------------------------------------------------------
+  # (DOTFILES_ALLOW_ROOT: the test suite only, which runs as root in CI containers)
+  ((EUID != 0)) || [[ -n ${DOTFILES_ALLOW_ROOT:-} ]] || die "run it as yourself, not as root (it uses sudo for packages only)"
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    [[ ${ID:-} == ubuntu ]] || info "warning: tested on Ubuntu 26.04; this is ${PRETTY_NAME:-unknown}"
+  fi
+  if [[ -z $profile ]]; then
+    if ((yes)); then die "--profile is required with --yes (owner/repo, new or example)"; fi
+    printf '    Your profile — owner/repo of an existing one, "new", or "example" to try: ' >/dev/tty
+    IFS= read -r profile </dev/tty || die "no profile given"
+  fi
+  case $profile in
+    new | example) ;;
+    */*) [[ $profile =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || die "--profile '$profile' is not owner/repo" ;;
+    *) die "--profile must be owner/repo, new or example" ;;
+  esac
+  say "dotfiles bootstrap — engine in $dir, profile: $profile${version:+, version $version}"
+  ((dry)) && info "(dry run: nothing will change)"
+
+  # --- 1. packages (the only sudo) ---------------------------------------------------
+  packages_base() {
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq git gh ca-certificates curl make jq >/dev/null
+  }
+  if ((sudo)); then step packages-base "Packages: git, gh" packages_base; else info "packages: skipped (--no-sudo)"; fi
+
+  # --- 2. the engine, at a verified release ------------------------------------------
+  engine() {
+    local signers tag
+    if [[ ! -d $dir/.git ]]; then
+      [[ ! -e $dir ]] || [[ -z $(ls -A "$dir") ]] || die "$dir exists and is not a dotfiles clone"
+      git clone --quiet "$REPO" "$dir"
+    fi
+    git -C "$dir" fetch --quiet --tags origin
+    if [[ $version == main ]]; then
+      info "warning: the edge (main) is not a release and is not verified"
+      git -C "$dir" checkout --quiet main
+      git -C "$dir" merge --quiet --ff-only origin/main
+      return 0
+    fi
+    tag=${version:-$(git -C "$dir" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)}
+    [[ -n $tag ]] || die "no release found in $REPO (use --version main for the edge)"
+    signers=$(mktemp)
+    if [[ -n ${BOOTSTRAP_ALLOWED_SIGNERS:-} ]]; then # tests only
+      cat "$BOOTSTRAP_ALLOWED_SIGNERS" >"$signers"
+    else
+      sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/{s/^#: //p}' "${BASH_SOURCE[0]}" >"$signers"
+      [[ -s $signers ]] || die "no release signing key embedded in this bootstrap"
+    fi
+    if ! git -C "$dir" -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$tag" >/dev/null 2>&1; then
+      rm -f "$signers"
+      die "release $tag is NOT signed by a known release key — refusing to run it"
+    fi
+    rm -f "$signers"
+    git -C "$dir" -c advice.detachedHead=false checkout --quiet -B main "$tag"
+    git -C "$dir" branch --quiet --set-upstream-to=origin/main main 2>/dev/null || true
+    info "engine: $tag (signature verified)"
+  }
+  step engine "Engine: the latest verified release" engine
+
+  packages_modules() {
+    # shellcheck disable=SC2046  # one package per word
+    sudo apt-get install -y -qq $("$dir/install" --deps) >/dev/null
+  }
+  if ((sudo)); then step packages-modules "Packages the modules use" packages_modules; fi
+
+  # --- 3. your profile -----------------------------------------------------------------
+  local env=${DOTFILES_LOCAL_ENV:-$HOME/.config/dotfiles/local.env}
+  profile_step() {
+    mkdir -p "$(dirname "$env")"
+    [[ -e $env ]] || (umask 077 && : >"$env")
+    case $profile in
+      example)
+        grep -q '^PROFILE_PATH=' "$env" || printf 'PROFILE_PATH=examples/profile\n' >>"$env"
+        info "profile: the fictional example (examples/profile) — replace it with yours later"
+        ;;
+      new)
+        [[ -e $dir/profile ]] || {
+          mkdir -p "$dir/profile/identity"
+          cp "$dir/examples/profile/profile.conf" "$dir/profile/profile.conf"
+          git -C "$dir/profile" init --quiet -b main
+        }
+        ((yes)) && die "--profile new asks questions: run it without --yes"
+        info "profile: new, in $dir/profile — add your identities:"
+        "$dir/bin/dotfiles" identity add --no-install </dev/tty
+        while ask_yn "Add another identity?"; do "$dir/bin/dotfiles" identity add --no-install </dev/tty; done
+        manual+=("make the new profile a PRIVATE repository: cd $dir/profile && git add -A && git commit -m 'feat: my profile' && gh repo create dotfiles-profile --private --source . --push")
+        ;;
+      *)
+        if [[ ! -d $dir/profile/.git ]]; then
+          gh auth status --hostname github.com >/dev/null 2>&1 || {
+            ((yes)) && die "gh is not logged in: gh auth login --hostname github.com, then run this again"
+            gh auth login --hostname github.com --git-protocol https --web </dev/tty
+          }
+          gh repo clone "$profile" "$dir/profile" -- --quiet
+        fi
+        info "profile: $profile in $dir/profile"
+        ;;
+    esac
+  }
+  step profile "Your profile" profile_step
+
+  # --- 4. keys, then install -----------------------------------------------------------
+  keys_step() {
+    local f k e
+    local -a files
+    mapfile -t files < <(PROFILE_PATH=$(sed -n 's/^PROFILE_PATH=//p' "$env" | tail -n1) \
+      bash -c 'source "$1/lib/log.sh"; source "$1/lib/validate.sh"; DOTFILES=$1 source "$1/lib/profile.sh"; DOTFILES=$1 profile_files "identity/*.conf"' _ "$dir")
+    for f in "${files[@]}"; do
+      k=$HOME/.ssh/$(git config -f "$f" --get identity.key)
+      [[ ! -e $k ]] || continue
+      if ((yes)) || [[ ! -r /dev/tty ]]; then
+        manual+=("create $k (with a passphrase): ssh-keygen -t ed25519 -a 100 -f $k")
+        continue
+      fi
+      e=$(git config -f "$f" --get identity.email || echo "$(id -un)@$(hostname -s)")
+      info "creating $k — choose a passphrase:"
+      mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+      SSH_ASKPASS_REQUIRE=never ssh-keygen -t ed25519 -a 100 -C "$e" -f "$k" </dev/tty
+    done
+  }
+  step keys "Keys: one per identity, with a passphrase" keys_step
+
+  install_step() {
+    if ((yes)); then "$dir/install" </dev/null; else "$dir/install" </dev/tty; fi
+  }
+  step install "Install (./install)" install_step
+
+  # --- 5. register keys, login shell ---------------------------------------------------
+  register_step() {
+    local line id login
+    while read -r id _ _ login _; do
+      [[ -n $login && $id != ID ]] || continue
+      if ((register)) || ask_yn "Add the key of '$id' to GitHub account $login (authentication + signing)?"; then
+        "$dir/bin/dotfiles" identity register "$id" \
+          || manual+=("register the key of '$id': gh auth login (as $login), then dotfiles identity register $id")
+      else
+        manual+=("register the key of '$id' on GitHub ($login): dotfiles identity register $id")
+      fi
+    done < <("$dir/bin/dotfiles" identity list 2>/dev/null | awk '{print $1, $2, $3, $4}')
+    : "${line:-}"
+  }
+  step register "GitHub: register the keys" register_step
+
+  shell_step() {
+    local sh
+    sh=$(getent passwd "$(id -un)" | cut -d: -f7)
+    [[ ${sh##*/} != zsh ]] || return 0
+    if ((yes)) || ! command -v chsh >/dev/null; then
+      manual+=("make zsh your login shell: chsh -s /usr/bin/zsh")
+    else
+      chsh -s /usr/bin/zsh </dev/tty || manual+=("make zsh your login shell: chsh -s /usr/bin/zsh")
+    fi
+  }
+  step shell "Login shell: zsh" shell_step
+
+  # --- 6. verify -------------------------------------------------------------------------
+  say "Doctor"
+  local rc=0
+  ((dry)) || "$dir/doctor" </dev/null || rc=$?
+  manual+=("log out and back in (the SSH agent and the login shell)" "then: cd $dir && ./doctor --online --sign")
+  say "Done$( ((rc == 0)) || echo ' — the doctor reported problems: read them above')"
+  local m
+  for m in "${manual[@]}"; do info "left for you: $m"; done
+  return 0
+}
+
+# The keys allowed to sign release tags — a copy of .github/allowed_signers
+# (tests/bootstrap.test.sh fails if the two differ). They are the trust anchor:
+# a release signed by no key here is not run.
+# >>> allowed_signers
+#: 124787909+hoangthaininh@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMqoWfkwsxvu+/3zg0h3HficOt2fAb3xM5EwKf3Lc5iz
+# <<< allowed_signers
+
+main "$@"

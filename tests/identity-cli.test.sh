@@ -90,6 +90,13 @@ refuse "the engine refused this identity" --name Ulla --email u@test.invalid --f
 [[ -z $(git config -f "$L/identity/vandelay.conf" identity.email) ]] || fail "--email-in local wrote the e-mail to the profile"
 grep -qx 'EMAIL_VANDELAY=v@test.invalid' "$DOTFILES_LOCAL_ENV" || fail "--email-in local did not write local.env"
 
+# --- register an existing identity (bootstrap, a new machine) ----------------------
+: >"$FAKE_GH_LOG"
+"$D" identity register acme-corp >/dev/null 2>&1 || fail "identity register failed"
+assert_eq "$(grep -c 'ssh-key add' "$FAKE_GH_LOG")" 2 "register adds authentication + signing"
+out=$("$D" identity register personal 2>&1) && fail "register accepted an account gh is not logged in to"
+assert_contains "$out" "gh is not logged in to alice" "register needs the account's login"
+
 # --- list -------------------------------------------------------------------------
 out=$("$D" identity list 2>&1)
 assert_contains "$out" "acme-corp" "list shows the new identity"

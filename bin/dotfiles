@@ -5,6 +5,7 @@
 #        dotfiles version                         the engine's version
 #        dotfiles identity add [options]          create an identity, by questions or flags
 #        dotfiles identity list                   every identity, its directories, key, account
+#        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
 #        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
 #
 # identity add options (each answers one question; --yes asks nothing):
@@ -25,6 +26,11 @@
 #   --no-install       write the identity only; do not run ./install
 #   --yes              ask nothing: missing required answers are an error
 #   --dry-run          print the identity file; change nothing
+
+# Functions called in conditions here are answers, not steps: yes_no (a
+# question), reg/expand/real_gh (readers), chk_* (predicates). None of them
+# has a step whose failure set -e should catch.
+# shellcheck disable=SC2310
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -77,7 +83,8 @@ real_gh() {
 # slug <text> — a candidate id: ASCII, lowercase, words joined by "-".
 slug() {
   local s
-  s=$(printf '%s' "$1" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null || printf '%s' "$1")
+  # Transliteration needs a UTF-8 locale: in C (containers, CI) "ô" becomes "?".
+  s=$(printf '%s' "$1" | LC_ALL=C.UTF-8 iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null || printf '%s' "$1")
   s=$(tr '[:upper:]' '[:lower:]' <<<"$s" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/^[0-9-]+//' | cut -c1-32 | sed -E 's/-+$//')
   printf '%s' "$s"
 }
@@ -87,7 +94,7 @@ YES=0
 # ask <var> <question> <default> <check-function> <flag> — keep a value given by
 # flag (checked), else ask (re-ask on a bad answer), else the default under --yes.
 ask() {
-  local var=$1 q=$2 def=$3 check=$4 flag=$5 ans tries=0
+  local var=$1 q=$2 def=$3 check=$4 flag=$5 answer tries=0
   if [[ -n ${!var:-} ]]; then
     "$check" "${!var}" || die2 "$flag '${!var}': $(check_message "$check")"
     return 0
@@ -100,10 +107,10 @@ ask() {
   fi
   while :; do
     printf '  %s%s: ' "$q" "${def:+ [$def]}" >&2
-    IFS= read -r ans || die "no answer for: $q"
-    ans=${ans:-$def}
-    if "$check" "$ans"; then
-      printf -v "$var" '%s' "$ans"
+    IFS= read -r answer || die "no answer for: $q"
+    answer=${answer:-$def}
+    if "$check" "$answer"; then
+      printf -v "$var" '%s' "$answer"
       return 0
     fi
     printf '  %s✗ %s%s\n' "$C_YLW" "$(check_message "$check")" "$C_OFF" >&2
@@ -116,15 +123,15 @@ ask_opt() {
   ask "$@"
 }
 yes_no() { # yes_no <question> <default y|n> → status
-  local q=$1 def=$2 ans
+  local q=$1 def=$2 answer
   if ((YES)); then
     [[ $def == y ]]
     return
   fi
   printf '  %s [%s]: ' "$q" "$([[ $def == y ]] && echo Y/n || echo y/N)" >&2
-  IFS= read -r ans || ans=
-  ans=${ans:-$def}
-  [[ ${ans,,} == y* ]]
+  IFS= read -r answer || answer=
+  answer=${answer:-$def}
+  [[ ${answer,,} == y* ]]
 }
 
 # shellcheck disable=SC2088  # messages show a literal "~/…"
@@ -283,7 +290,7 @@ identity_add() {
   local repos
   # (a directory that does not exist yet has no repositories: not an error)
   repos=$({ find "$(expand "$dir")" -maxdepth 3 -name .git -type d 2>/dev/null || true; } | wc -l)
-  ((repos == 0)) || echo "  ${C_YLW}note:${C_OFF} $repos existing repositor$( ((repos == 1)) && echo y || echo ies) under $(tildify "$(expand "$dir")") will commit as this identity" >&2
+  ((repos == 0)) || echo "  ${C_YLW}note:${C_OFF} git repositories already under $(tildify "$(expand "$dir")"): $repos — they will commit as this identity" >&2
   if ((dry)); then
     rm -f "$tmp"
     return 0
@@ -329,18 +336,40 @@ identity_add() {
 
   # Register the key with the GitHub account, for pushing and for Verified signatures.
   if [[ -n $github && -e $k.pub ]] && { ((register)) || { ((!YES)) && yes_no "Add the key to GitHub account $github (authentication + signing)?" y; }; }; then
-    [[ -n $gh && -n $tok ]] || die "gh is not logged in to $github: gh auth login --hostname github.com, then dotfiles identity add again with --register"
-    local t title
-    title="$(hostname -s 2>/dev/null || echo machine) $id"
-    for t in authentication signing; do
-      if GH_TOKEN=$tok "$gh" ssh-key add "$k.pub" --type "$t" --title "$title" >/dev/null 2>&1; then
-        log_ok "GitHub $github: $t key added"
-      else
-        log_warn "GitHub $github: adding the $t key failed (already there? token scope?) — gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key"
-      fi
-    done
+    register_key "$id" "$github" "$k.pub"
   fi
   echo "Next: ./doctor --online --sign (in $(tildify "$DOTFILES"))" >&2
+}
+
+# register_key <id> <login> <public key> — add it to the GitHub account for
+# pushing (authentication) and for Verified commits (signing), with that
+# account's own token. A key already there is not an error.
+register_key() {
+  local id=$1 login=$2 pub=$3 gh tok t title
+  gh=$(real_gh) || die "gh is not installed"
+  tok=$("$gh" auth token --hostname github.com --user "$login" 2>/dev/null) && [[ -n $tok ]] \
+    || die "gh is not logged in to $login: gh auth login --hostname github.com --git-protocol ssh (sign in as $login), then dotfiles identity register $id"
+  title="$(hostname -s 2>/dev/null || echo machine) $id"
+  for t in authentication signing; do
+    if GH_TOKEN=$tok "$gh" ssh-key add "$pub" --type "$t" --title "$title" >/dev/null 2>&1; then
+      log_ok "GitHub $login: $t key added"
+    else
+      log_warn "GitHub $login: adding the $t key failed (already there? token scope?) — gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key"
+    fi
+  done
+}
+
+# identity_register <id> — register an existing identity's key (bootstrap, new machines).
+identity_register() {
+  local id=${1:-} f='' f2 login key
+  [[ -n $id ]] || die2 "identity register: which id? (dotfiles identity list)"
+  while IFS= read -r f2; do [[ $(basename "$f2" .conf) == "$id" ]] && f=$f2; done < <(identity_files)
+  [[ -n $f ]] || die "no identity '$id'"
+  login=$(reg "$f" github)
+  [[ -n $login ]] || die "identity '$id' has no GitHub account (github = …)"
+  key=$HOME/.ssh/$(reg "$f" key).pub
+  [[ -r $key ]] || die "$(tildify "$key") does not exist: create the key first"
+  register_key "$id" "$login" "$key"
 }
 
 # --- identity list --------------------------------------------------------------------
@@ -413,8 +442,9 @@ case ${1:-} in
     case ${1:-} in
       add) shift && identity_add "$@" ;;
       list) identity_list ;;
+      register) shift && identity_register "$@" ;;
       remove) shift && identity_remove "$@" ;;
-      *) die2 "dotfiles identity add|list|remove (see dotfiles --help)" ;;
+      *) die2 "dotfiles identity add|list|register|remove (see dotfiles --help)" ;;
     esac
     ;;
   -h | --help | help | "") usage ;;

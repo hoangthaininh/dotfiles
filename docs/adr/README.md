@@ -38,6 +38,7 @@
 | [0034](0034-ci-cd.md) | CI/CD: parallel jobs, one required check, verified and attested releases | Accepted |
 | [0035](0035-profile-format-v1.md) | Profile format, schema 1: ids, passphrase by default, e-mail, profile.conf | Accepted |
 | [0036](0036-dotfiles-cli-identity-wizard.md) | The `dotfiles` command and the identity wizard | Accepted |
+| [0037](0037-bootstrap.md) | A new machine in one command: a verifying, resumable bootstrap | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 
