@@ -59,6 +59,14 @@ assert_contains "$out" "left for you: log out and back in" "the final steps are 
 out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "second run failed: $out"
 assert_contains "$out" "Install (./install): done before" "a done step is skipped"
 
+# --- a machine installed from another engine: refused, nothing created -------------------
+out=$("$B" --yes --no-sudo --profile example --dir "$HOME/second" 2>&1) && fail "a second engine was set up over the first"
+assert_contains "$out" "already installed on this machine, from $dir" "the existing engine is named"
+assert_contains "$out" "cd $dir && git pull --ff-only && ./install" "the update command is given"
+[[ ! -e $HOME/second ]] || fail "the second engine was created anyway"
+"$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/second" >/dev/null 2>&1 && fail "--dry-run hid the refusal"
+assert_eq "$(readlink -f "$HOME/.local/bin/dotfiles")" "$dir/bin/dotfiles" "the links still point to the first engine"
+
 # --- an unsigned or foreign release is refused, before anything runs --------------------
 t_home
 export NO_SYSTEMD=1
@@ -123,12 +131,15 @@ done
 grep -q wl-clipboard "$T_ROOT/apt-headless.log" && fail "a headless machine got desktop-only packages"
 grep -q wl-clipboard "$T_ROOT/apt-desktop.log" || fail "a desktop did not get its clipboard package"
 # Detection, without a flag: no display manager and no graphical session is headless.
-out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
+out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
 assert_contains "$out" "machine: headless (detected" "headless detected"
-out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
+out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
 assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
 
 # --- options ------------------------------------------------------------------------
-"$B" --yes --no-sudo --dir "$HOME/x" >/dev/null 2>&1 && fail "--yes without --profile was accepted"
-"$B" --yes --no-sudo --profile 'not a repo' >/dev/null 2>&1 && fail "a bad --profile was accepted"
+t_home # a machine without dotfiles: each refusal for its own reason
+out=$("$B" --yes --no-sudo --dir "$HOME/x" 2>&1) && fail "--yes without --profile was accepted"
+assert_contains "$out" "--profile is required with --yes" "--yes needs --profile"
+out=$("$B" --yes --no-sudo --profile 'not a repo' 2>&1) && fail "a bad --profile was accepted"
+assert_contains "$out" "--profile must be owner/repo, new or example" "a bad --profile is refused"
 echo "bootstrap: ok"

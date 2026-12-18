@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- The bootstrap, run on a machine set up already from another directory, cloned a second engine and moved every link to it, so edits to the first engine stopped counting. It now refuses, names the existing engine, and gives the update command (`git pull --ff-only && ./install`) or `--dir` to re-run it there.
+
 ## [0.2.2] - 2026-12-18
 
 ### Added

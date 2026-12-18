@@ -86,6 +86,19 @@ main() {
   # --- preflight ------------------------------------------------------------------
   # (DOTFILES_ALLOW_ROOT: the test suite only, which runs as root in CI containers)
   ((EUID != 0)) || [[ -n ${DOTFILES_ALLOW_ROOT:-} ]] || die "run it as yourself, not as root (it uses sudo for packages only)"
+  # A machine set up already, from another engine: a second engine would take
+  # over every link, and edits to the first would stop counting. Updating is
+  # git pull + ./install, in that engine. (Its links: the dotfiles command, or
+  # git-ssh-doctor for an engine older than the command.)
+  local link existing
+  for link in "$HOME/.local/bin/dotfiles" "$HOME/.local/bin/git-ssh-doctor"; do
+    [[ -L $link ]] || continue
+    existing=$(readlink -f -- "$link") && existing=${existing%/bin/*}
+    [[ -n $existing && $existing != "$(readlink -m -- "$dir")" ]] || break
+    die "dotfiles is already installed on this machine, from $existing.
+    To update it:   cd $existing && git pull --ff-only && ./install
+    To re-run this: add --dir $existing"
+  done
   if [[ -r /etc/os-release ]]; then
     # shellcheck source=/dev/null
     . /etc/os-release
