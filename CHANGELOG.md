@@ -9,19 +9,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Added
 
+- `docs/reference.md`: every command's usage, every module with its packages, every make target, generated from the sources (`make reference`); a test fails when it falls behind. The README groups the docs by kind (tutorial, how-to, reference, explanation).
 - Headless machines (servers, containers): `./install --deps --headless` leaves out the packages only a graphical session uses (`wl-clipboard`, `libnotify-bin`); modules declare them in `MODULE_DEPS_DESKTOP`. The bootstrap detects a headless machine (no display manager, no graphical session), says so, and installs accordingly; `--headless`/`--desktop` override it (ADR 0038).
 
 ### Changed
 
 - `git-ssh-doctor` is organised as one function per section, run in order by `main`, with the state sections share declared in one place; its output is unchanged, line for line. New tests cover `--online`: each identity's route (tagged or not) and a failing authentication.
+- Tests cover `use_sops_env` and `use_op_env` (through fakes of their CLIs: values stay literal, failures named), and the bootstrap with an existing profile repository cloned through `gh` (refused without a login).
 
 ### Fixed
 
 - `use_age_env` / `use_sops_env`: a decrypted file that is not valid dotenv (an unquoted space, a stray quote) loaded nothing without saying why; it is now named as invalid, and still nothing loads.
-
-### Changed
-
-- Tests cover `use_sops_env` and `use_op_env` (through fakes of their CLIs: values stay literal, failures named), and the bootstrap with an existing profile repository cloned through `gh` (refused without a login).
 
 ## [0.2.1] - 2026-12-18
 

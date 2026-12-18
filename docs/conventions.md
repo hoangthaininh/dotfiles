@@ -23,6 +23,7 @@
 - Code blocks always declare a language and are copy-pasteable (no `$` prompts).
 - Link to files and ADRs instead of repeating their content.
 - Relative links and `#anchors` are checked by `tests/docs.test.sh` (also in the pre-commit hook): rename a heading, fix its links.
+- `docs/reference.md` is generated from the commands' header comments, `./install --list` and the Makefile: after changing an option, a module or a target, run `make reference`; `tests/reference.test.sh` fails until it matches.
 - `make lint-docs` runs markdownlint (rules in `.mdl-style.rb`: blank lines around lists and code blocks, numbered steps 1, 2, 3, a language on every code block) and codespell.
 
 ## Commits

@@ -78,6 +78,9 @@ test: ## Run every test, in parallel (tests/run; TEST_JOBS=1 for one at a time)
 test-fast: ## Run every test but the slow ones (tests/run --fast)
 	@tests/run --fast
 
+reference: ## Regenerate docs/reference.md from the sources (tests/reference.test.sh checks it)
+	@tools/gen-reference >docs/reference.md && echo "reference: docs/reference.md"
+
 coverage: ## Line coverage of the engine (kcov), with a floor that only goes up
 	@tests/coverage
 
