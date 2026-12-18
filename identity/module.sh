@@ -57,12 +57,12 @@ _identity_validate() {
   local id f k tag dir key forge defaults=0 tags=" " dirs=$'\n' extra_key
   for id; do
     f=${IDENTITY_FILE[$id]}
-    valid_slug "$id" || die "identity '$id': file name must match [a-z0-9-]"
+    valid_identity_id "$id" || die "identity '$id': the file name (the id) must be 2–32 characters of a-z 0-9 -, start with a letter, not end with -, and not be a reserved word"
     git config -f "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
     for k in dir name key forge; do
       [[ -n $(_reg "$f" "$k") ]] || die "identity '$id': identity.$k is required"
     done
-    for k in name key tag github; do
+    for k in name key tag github email passphrase; do
       # Count values, not lines: a value may itself contain a newline.
       (($(git config -f "$f" -z --get-all "identity.$k" 2>/dev/null | tr -cd '\0' | wc -c) <= 1)) || die "identity '$id': identity.$k may appear only once"
     done
@@ -81,6 +81,10 @@ _identity_validate() {
       [[ $dirs != *$'\n'"$dir"$'\n'* ]] || die "identity '$id': dir '$dir' is already claimed by another identity"
       dirs+="$dir"$'\n'
     done < <(_reg_all "$f" dir)
+    k=$(_reg "$f" passphrase)
+    [[ -z $k ]] || valid_passphrase_policy "$k" || die "identity '$id': passphrase must be 'required' or 'optional' (absent means required), not '$k'"
+    k=$(_reg "$f" email)
+    [[ -z $k ]] || valid_email "$k" || die "identity '$id': email '$k' is not an e-mail address"
     k=$(_reg "$f" name)
     no_control_chars "$k" || die "identity '$id': name must not contain control characters (newline, tab, …)"
     key=$(_reg "$f" key)
@@ -133,6 +137,12 @@ _identity_generate() {
     printf '%s' "${forges[*]}"
   )
   var=$(_email_var "$id")
+  # The machine's local.env (or the environment) wins; otherwise the profile's
+  # own identity.email (ADR 0035); otherwise ask, or fail closed.
+  if [[ -z ${!var:-} && -n $(_reg "$f" email) ]]; then
+    printf -v "$var" '%s' "$(_reg "$f" email)"
+    export "${var?}"
+  fi
   require_var "$var"
   email=${!var}
 

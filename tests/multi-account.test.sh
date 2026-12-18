@@ -75,4 +75,29 @@ grep -q 'ssh -P globex' "$HOME/.config/git/identity/oss.gitconfig" && fail "a ne
 refuse "must be a file name in ~/.ssh" git config -f examples/profile/identity/oss.conf identity.key ../../tmp/evil
 refuse "name must not contain control characters" git config -f examples/profile/identity/oss.conf identity.name $'oss\ndev'
 refuse "is not a valid organisation" git config -f examples/profile/identity/acme.conf --add identity.org 'acme group'
+# --- ids, passphrase policy, e-mail from the profile (ADR 0035) ---------------------------
+refuse "the file name (the id) must be" cp examples/profile/identity/oss.conf examples/profile/identity/1oss.conf
+refuse "the file name (the id) must be" cp examples/profile/identity/oss.conf examples/profile/identity/default.conf
+refuse "passphrase must be 'required' or 'optional'" git config -f examples/profile/identity/oss.conf identity.passphrase maybe
+refuse "is not an e-mail address" git config -f examples/profile/identity/oss.conf identity.email not-an-address
+
+# No passphrase field means required: an unencrypted key fails the doctor.
+r=$(t_tmpdir)
+cp -a "$repo"/. "$r"
+printf '[identity]\n\tdir = ~/Workspace/plain\n\ttag = plain\n\tname = Plain\n\tkey = id_ed25519_plain\n\tforge = github.com\n' \
+  >"$r/examples/profile/identity/plain.conf"
+ssh-keygen -q -t ed25519 -N '' -C t -f "$HOME/.ssh/id_ed25519_plain"
+echo "EMAIL_PLAIN=plain@test.invalid" >>"$DOTFILES_LOCAL_ENV"
+REPO=$r t_install >/dev/null 2>&1 || fail "install failed with an identity without a passphrase field"
+out=$("$r/bin/git-ssh-doctor" 2>&1) && fail "an unencrypted key passed although no passphrase policy was given"
+assert_contains "$out" "id_ed25519_plain has NO passphrase" "absent passphrase means required"
+
+# The e-mail can live in the (private) profile; local.env still wins.
+sed -i '/^EMAIL_OSS=/d' "$DOTFILES_LOCAL_ENV"
+git config -f "$r/examples/profile/identity/oss.conf" identity.email from-profile@test.invalid
+REPO=$r t_install >/dev/null 2>&1 || fail "install failed with the e-mail in the profile"
+assert_eq "$(git config -f "$HOME/.config/git/identity/oss.gitconfig" user.email)" from-profile@test.invalid "e-mail from the profile"
+echo "EMAIL_OSS=from-local@test.invalid" >>"$DOTFILES_LOCAL_ENV"
+REPO=$r t_install >/dev/null 2>&1 || fail "install failed with both e-mails"
+assert_eq "$(git config -f "$HOME/.config/git/identity/oss.gitconfig" user.email)" from-local@test.invalid "local.env wins over the profile"
 echo "multi-account: ok"

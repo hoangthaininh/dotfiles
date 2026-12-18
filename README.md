@@ -70,6 +70,7 @@ Identities, SSH hosts, key policy and self-hosted forge pins live in **profile l
 <layer>/local.env.example             the machine values the layer needs
 <layer>/agents/instructions.md        rules or preferences for AI agents on every machine
 <layer>/agents/claude-settings.json   Claude Code settings to merge (e.g. attribution)
+<layer>/profile.conf                  the layer's format (schema) and where identity directories go
 ```
 
 **Your own data lives in your own repository** — keep it private — cloned into `profile/`, which the engine ignores ([ADR 0031](docs/adr/0031-public-engine-private-profile.md)).

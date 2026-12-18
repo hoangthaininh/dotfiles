@@ -278,13 +278,15 @@ Machine-only overrides go in `~/.gitconfig`, which is read last.
 | `tag` | no | no | SSH route tag. At most one identity may omit it: the default, used for a plain `ssh github.com`. |
 | `name` | yes | no | `user.name` for commits. |
 | `key` | yes | no | Key file name in `~/.ssh`: a plain file name, never a path, never an OpenSSH default name. |
-| `passphrase` | no | no | `required` makes the doctor fail on an unencrypted key. |
+| `passphrase` | no | no | Absent or `required`: the doctor fails on an unencrypted key. `optional` is the only way out ([ADR 0035](adr/0035-profile-format-v1.md)). |
+| `email` | no | no | The commit e-mail, if the profile is private; `EMAIL_<ID>` in `local.env` wins over it. |
 | `forge` | yes | yes | SSH hosts this identity pushes to. Each must have a pinned host key. |
 | `org` | no | yes | Organisations/groups (GitLab subgroups as `a/b`) whose `https://` URLs are rewritten to SSH. |
 | `github` | no | no | GitHub login that `gh` uses in this identity's directories ([GitHub CLI](#github-cli-gh)). Requires `forge = github.com`. |
 | other sections | no | — | Copied into the identity's git config. `user.name`, `user.email`, `user.signingkey`, `core.sshCommand`, `credential.*`, `url.*`, `gpg.*`, `include*`, `dotfiles.*` are reserved and rejected. |
 
-The email comes from `EMAIL_<ID>` in `local.env` (`<ID>` = file name upper-cased, `-` → `_`).
+The file name is the id: 2–32 characters of `a-z 0-9 -`, starting with a letter, not ending with `-`, not a reserved word (`default`, `none`, `all`, `root`, `profile`, `engine`).
+The e-mail comes from `EMAIL_<ID>` in `local.env` (`<ID>` = the id upper-cased, `-` → `_`), else from `email` in the file, else `./install` asks.
 
 #### How identities combine
 

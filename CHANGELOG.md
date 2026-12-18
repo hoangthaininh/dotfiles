@@ -7,6 +7,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- `profile.conf` in a profile layer: its format (`[profile] schema`) and where identity directories go (`[workspace] root`); a layer written for a newer engine is refused instead of half-read ([ADR 0035](docs/adr/0035-profile-format-v1.md)).
+- An identity file may carry its commit `email`; `EMAIL_<ID>` in `local.env` still wins.
+
+### Changed
+
+- **Breaking:** an identity without a `passphrase` line now requires a passphrase (only `passphrase = optional` opts out), and identity ids must be 2–32 characters, start with a letter, not end with `-`, and not be a reserved word.
+
+### Upgrading
+
+- `./doctor` fails on an identity key without a passphrase: add one with `ssh-keygen -p -a 100 -f ~/.ssh/<key>`, or write `passphrase = optional` in that identity's file.
+- `./install` refuses an id that breaks the new rule: rename the identity file (and its `EMAIL_<ID>`), then run `./install`.
+
 ## [0.1.0] - 2026-12-18
 
 First public release.

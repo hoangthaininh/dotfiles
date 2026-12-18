@@ -120,11 +120,13 @@ ok "~/.ssh is 700" test "$(mode "$HOME/.ssh")" = 700
 ok "~/.ssh/config is a regular file, 600" \
   test -f "$HOME/.ssh/config" -a ! -L "$HOME/.ssh/config" -a "$(mode "$HOME/.ssh/config")" = 600
 
-# Passphrase policy: identities (passphrase = required) + the layers' ssh/keys.conf.
+# Passphrase policy: every identity key unless its file says `passphrase =
+# optional` (absent means required: fail closed, ADR 0035), plus the layers'
+# ssh/keys.conf.
 REQUIRED=()
 for f in "${REG_FILES[@]}"; do
-  [[ $(git config -f "$f" --get identity.passphrase) == required ]] \
-    && REQUIRED+=("$(git config -f "$f" --get identity.key)")
+  [[ $(git config -f "$f" --get identity.passphrase) == optional ]] \
+    || REQUIRED+=("$(git config -f "$f" --get identity.key)")
 done
 for f in "${KEYS_CONFS[@]}"; do
   while read -r k _; do

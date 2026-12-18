@@ -60,4 +60,10 @@ no valid_key_name "" ../x ../../tmp/evil /etc/x .hidden "a/b" "a b" "k${NL}x" "-
 yes valid_org Globex-Corp acme acme.inc group/sub group/sub/deep a_b
 no valid_org "" "x y" "/x" "x/" "x//y" "-x" "x/../y" "x${NL}[core]" "x\"y" "ác"
 
+yes valid_identity_id personal globex acme-corp a1 oss2 "$(printf 'a%.0s' {1..32})"
+no valid_identity_id "" a 1acme -acme acme- Acme acme_corp "ác" default none all root profile engine "$(printf 'a%.0s' {1..33})" "a${NL}b"
+
+yes valid_passphrase_policy required optional
+no valid_passphrase_policy "" yes no Required "required "
+
 echo "validate: $n cases ok"

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Profiles: the DATA the engine works on, separate from the engine (ADR 0026).
 #
-# A profile layer is a directory with any of:
+# A profile layer is a directory with any of (format: ADR 0035):
 #   identity/<id>.conf            identities (registry, git-config syntax)
 #   ssh/hosts/<name>.conf.tmpl    optional SSH host templates (SSH_HOSTS)
 #   ssh/keys.conf                 passphrase policy of non-identity keys
@@ -9,6 +9,7 @@
 #   local.env.example             the local.env names this layer needs
 #   agents/instructions.md        rules for AI agents (agents module)
 #   agents/claude-settings.json   Claude Code settings to merge (agents module)
+#   profile.conf                  [profile] schema = N; [workspace] root = ~/…
 #
 # PROFILE_PATH (environment, else local.env) lists the layers, base first,
 # separated by ':' — e.g. an organisation's profile, then your own:
@@ -20,6 +21,46 @@
 # error, never a silent override.
 
 : "${DOTFILES_LOCAL_ENV:=$HOME/.config/dotfiles/local.env}"
+
+# The profile format this engine reads (ADR 0035). A layer that declares a newer
+# schema is refused: an older engine must not half-understand newer data.
+PROFILE_SCHEMA=1
+
+# _profile_conf_check <layer dir> — profile.conf holds only what this engine knows.
+_profile_conf_check() {
+  local f=$1/profile.conf k v
+  [[ -f $f ]] || return 0
+  git config -f "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
+  while IFS= read -r k; do
+    case $k in
+      profile.schema)
+        v=$(git config -f "$f" --get profile.schema)
+        [[ $v =~ ^[1-9][0-9]*$ ]] || die "$f: profile.schema must be a number, not '$v'"
+        ((v <= PROFILE_SCHEMA)) || die "$f: profile schema $v needs a newer engine (this one reads schema $PROFILE_SCHEMA): git pull --ff-only in the engine"
+        ;;
+      workspace.root)
+        v=$(git config -f "$f" --get workspace.root)
+        valid_home_path "$v" || die "$f: workspace.root must be ~/… or absolute, without . or .., quotes or control characters"
+        ;;
+      *) die "$f: unknown setting '$k' (known: profile.schema, workspace.root)" ;;
+    esac
+  done < <(git config -f "$f" --name-only --list 2>/dev/null)
+  return 0
+}
+
+# profile_workspace_root — where identity directories go by default (the wizard):
+# the last layer that sets workspace.root (your own layer comes last), else ~/Workspace.
+profile_workspace_root() {
+  # shellcheck disable=SC2088  # a literal "~/" path, as written in profile.conf
+  local d root='~/Workspace' v dirs
+  dirs=$(profile_dirs) || exit 1
+  while IFS= read -r d; do
+    [[ -f $d/profile.conf ]] || continue
+    v=$(git config -f "$d/profile.conf" --get workspace.root 2>/dev/null) || continue
+    root=$v
+  done <<<"$dirs"
+  printf '%s\n' "$root"
+}
 
 # profile_dirs — the layer directories, base first, one per line.
 profile_dirs() {
@@ -55,6 +96,7 @@ profile_dirs() {
     owner=$(stat -c %u "$d")
     [[ $owner == "$EUID" || $owner == 0 || $EUID == 0 ]] || die "PROFILE_PATH: $d is owned by uid $owner, not by you or root"
     [[ $seen != *$'\n'"$d"$'\n'* ]] || die "PROFILE_PATH: $d is listed twice"
+    _profile_conf_check "$d"
     seen+="$d"$'\n'
     printf '%s\n' "$d"
   done

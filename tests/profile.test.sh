@@ -2,6 +2,7 @@
 # Profile layers (ADR 0026): an organisation's layer OUTSIDE the repo adds an
 # identity (own forge pin, own local.env name) and a host to the repo's own
 # layer; conflicts and bad layers are refused.
+# shellcheck disable=SC2088  # literal "~/" values below, as written in profile.conf
 # shellcheck source=helpers.sh
 source "$(dirname -- "$0")/helpers.sh"
 
@@ -66,4 +67,18 @@ out=$(PROFILE_PATH=examples/profile SSH_HOSTS='' t_install 2>&1) || {
 }
 assert_contains "$out" "ignored, not used by this repo" "the dropped layer's local.env names are reported"
 [[ ! -e $HOME/.config/git/identity/org.gitconfig ]] || fail "an identity whose layer was dropped was not offboarded"
+# --- profile.conf: schema and workspace root (ADR 0035) ---------------------------------
+lay=$(t_tmpdir)
+mkdir -p "$lay/identity"
+printf '[profile]\n\tschema = 2\n' >"$lay/profile.conf"
+refuse "needs a newer engine" "$lay:examples/profile"
+printf '[profile]\n\tschema = 1\n[workspace]\n\troot = ~/Workspace\n\tcolour = blue\n' >"$lay/profile.conf"
+refuse "unknown setting 'workspace.colour'" "$lay:examples/profile"
+printf '[workspace]\n\troot = ../elsewhere\n' >"$lay/profile.conf"
+refuse "workspace.root must be" "$lay:examples/profile"
+# The last layer that sets workspace.root wins (your own layer comes last).
+printf '[workspace]\n\troot = ~/code\n' >"$lay/profile.conf"
+root() { (export DOTFILES=$REPO PROFILE_PATH=$1 && source "$REPO/lib/log.sh" && source "$REPO/lib/validate.sh" && source "$REPO/lib/profile.sh" && profile_workspace_root); }
+assert_eq "$(root "examples/profile:$lay")" "~/code" "the last layer's root wins"
+assert_eq "$(root "$lay:examples/profile")" "~/Workspace" "the example's root, last"
 echo "profile: ok"

@@ -93,7 +93,7 @@ t_install() { "$REPO/install" --no-systemd; }
 
 # t_multi_account <repo-copy> — add identities that exercise every multi-account
 # path, on top of the real registry (personal = default, globex = tagged):
-#   acme          tagged; GitLab + a self-hosted forge (pinned with a throwaway
+#   acme          tagged, passphrase = optional; GitLab + a self-hosted forge (pinned with a throwaway
 #                 host key); two directories; extra git settings
 #   oss           tagged; directory NESTED inside globex
 #   zz-workspace  tagged catch-all ~/Workspace whose file name sorts LAST —
@@ -110,6 +110,7 @@ t_multi_account() {
 	tag = acme
 	name = acme-dev
 	key = id_ed25519_acme
+	passphrase = optional
 	forge = gitlab.com
 	forge = git.acme.test
 	org = acme-group
@@ -122,7 +123,12 @@ EOF
     >"$r/examples/profile/identity/oss.conf"
   printf '[identity]\n\tdir = ~/Workspace\n\ttag = ws\n\tname = ws-dev\n\tkey = id_ed25519_ws\n\tforge = github.com\n' \
     >"$r/examples/profile/identity/zz-workspace.conf"
-  for k in acme oss ws; do ssh-keygen -q -t ed25519 -N '' -C t -f "$HOME/.ssh/id_ed25519_$k"; done
+  # acme says `passphrase = optional`; oss and ws say nothing, which means
+  # required (ADR 0035): their keys are encrypted and loaded in the agent.
+  ssh-keygen -q -t ed25519 -N '' -C t -f "$HOME/.ssh/id_ed25519_acme"
+  for k in oss ws; do ssh-keygen -q -t ed25519 -a 16 -N 'test-pass' -C t -f "$HOME/.ssh/id_ed25519_$k"; done
+  SSH_ASKPASS=$HOME/.askpass SSH_ASKPASS_REQUIRE=force DISPLAY=:0 \
+    ssh-add -q "$HOME/.ssh/id_ed25519_oss" "$HOME/.ssh/id_ed25519_ws" </dev/null
   printf 'EMAIL_ACME=acme@test.invalid\nEMAIL_OSS=oss@test.invalid\nEMAIL_ZZ_WORKSPACE=ws@test.invalid\n' \
     >>"$DOTFILES_LOCAL_ENV"
 }

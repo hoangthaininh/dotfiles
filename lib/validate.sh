@@ -13,6 +13,17 @@ valid_slug() {
   [[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
 }
 
+# An identity id (its file name, its tag, its EMAIL_<ID>, shown in the prompt):
+# 2–32 characters, starts with a letter, no trailing hyphen, not a reserved word.
+valid_identity_id() {
+  local LC_ALL=C
+  [[ $1 =~ ^[a-z][a-z0-9-]{0,30}[a-z0-9]$ ]] || return 1
+  case $1 in default | none | all | root | profile | engine) return 1 ;; *) return 0 ;; esac
+}
+
+# A registry passphrase policy value (absent means required, ADR 0035).
+valid_passphrase_policy() { [[ $1 == required || $1 == optional ]]; }
+
 # A GitHub login: 1–39 characters, alphanumerics and inner hyphens.
 valid_github_login() {
   local LC_ALL=C
