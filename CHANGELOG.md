@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 
 - `profile.conf` in a profile layer: its format (`[profile] schema`) and where identity directories go (`[workspace] root`); a layer written for a newer engine is refused instead of half-read ([ADR 0035](docs/adr/0035-profile-format-v1.md)).
@@ -42,5 +44,6 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hoangthaininh/dotfiles/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hoangthaininh/dotfiles/releases/tag/v0.1.0
