@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- The bootstrap forgot what it had left for you when a run stopped further on and was resumed: with `--yes`, a key not yet created was no longer listed after a failed install step. What each step leaves is now kept with its marker and listed on every later run, and the keys are checked on every run, so a key is listed until it exists.
+
 ## [0.2.4] - 2026-12-18
 
 ### Fixed

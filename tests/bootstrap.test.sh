@@ -61,6 +61,23 @@ assert_contains "$out" "left for you: log out and back in" "the final steps are 
 out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "second run failed: $out"
 assert_contains "$out" "Install (./install): done before" "a done step is skipped"
 
+# --- a run that stops halfway keeps what it left for the person -------------------------
+t_home
+export NO_SYSTEMD=1
+rm -f "$HOME"/.ssh/id_ed25519_globex*
+sed -i '/^EMAIL_GLOBEX=/d' "$DOTFILES_LOCAL_ENV"
+out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "install ran without EMAIL_GLOBEX"
+assert_contains "$out" "EMAIL_GLOBEX is not set" "a missing e-mail stops the install step, named"
+echo "EMAIL_GLOBEX=work@test.invalid" >>"$DOTFILES_LOCAL_ENV"
+out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) || fail "the resumed run failed: $out"
+assert_contains "$out" "left for you: create $HOME/.ssh/id_ed25519_globex" "a key left for later is still listed after a resume"
+ssh-keygen -q -t ed25519 -a 16 -N 'test-pass' -C t -f "$HOME/.ssh/id_ed25519_globex"
+out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) || fail "the third run failed: $out"
+[[ $out != *"create $HOME/.ssh/id_ed25519_globex"* ]] || fail "a key that exists is still listed"
+assert_contains "$out" "GitHub: register the keys: done before" "the register step is done"
+assert_contains "$out" "left for you: register the key of 'personal'" "a done step's reminder is listed again"
+dir=$HOME/engine
+
 # --- a machine installed from another engine: refused, nothing created -------------------
 out=$("$B" --yes --no-sudo --profile example --dir "$HOME/second" 2>&1) && fail "a second engine was set up over the first"
 assert_contains "$out" "already installed on this machine, from $dir" "the existing engine is named"

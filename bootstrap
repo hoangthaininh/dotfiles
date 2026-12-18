@@ -52,15 +52,22 @@ main() {
   }
   done_() { [[ -e $state/$1.done ]]; }
   mark() { mkdir -p "$state" && : >"$state/$1.done"; }
-  step() { # step <name> <description> <function> — run once, resumably
+  # step <name> <description> <function> — run once, resumably. What a step
+  # leaves for the person is kept next to its marker and listed on every later
+  # run too: a run that stops further on must not lose it.
+  step() {
+    local n
     if done_ "$1"; then
       info "$2: done before"
+      [[ ! -s $state/$1.todo ]] || mapfile -t -O "${#manual[@]}" manual <"$state/$1.todo"
       return 0
     fi
     say "$2"
     ((dry)) && return 0
+    n=${#manual[@]}
     "$3"
     mark "$1"
+    if ((${#manual[@]} > n)); then printf '%s\n' "${manual[@]:n}" >"$state/$1.todo"; fi
   }
 
   while (($#)); do
@@ -251,7 +258,10 @@ main() {
       SSH_ASKPASS_REQUIRE=never ssh-keygen -t ed25519 -a 100 -C "$e" -f "$k" </dev/tty
     done
   }
-  step keys "Keys: one per identity, with a passphrase" keys_step
+  # Not a one-shot step: checked on every run, so a key left for later is
+  # listed until it exists, and only then.
+  say "Keys: one per identity, with a passphrase"
+  ((dry)) || keys_step
 
   install_step() {
     if ((yes)); then "$dir/install" </dev/null; else "$dir/install" </dev/tty; fi
