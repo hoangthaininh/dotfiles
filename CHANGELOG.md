@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-18
+
 ### Added
 
 - `tools/acceptance` (`make acceptance`; run by `make release` and, before pushing, by `make publish`): the release's own bootstrap, run as the README says (through a pipe, verifying the tag with the keys embedded in it) in a throwaway `$HOME`, then a clean doctor. A release that fails it is not published. It fails on 0.2.4, whose one-command setup did not work.
@@ -100,7 +102,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.1...v0.2.2
