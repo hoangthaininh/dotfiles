@@ -11,7 +11,7 @@ B=$REPO/bootstrap
 # --- the file itself ---------------------------------------------------------------------
 assert_eq "$(tail -n1 "$B")" 'main "$@"' "the last line runs everything (a partial download runs nothing)"
 assert_eq "$(grep -c '^main "\$@"$' "$B")" 1 "main is called once"
-diff <(sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/{s/^#: //p}' "$B") \
+diff <(sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/p' "$B" | grep -v '^#') \
   <(grep -v '^#' "$REPO/.github/allowed_signers" | grep .) >/dev/null \
   || fail "the signers embedded in bootstrap differ from .github/allowed_signers"
 assert_contains "$("$B" --help)" "bash <(curl -fsSL" "help shows the one command"
@@ -60,6 +60,23 @@ assert_contains "$out" "left for you: log out and back in" "the final steps are 
 # --- resumable: a second run does nothing twice -----------------------------------------
 out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "second run failed: $out"
 assert_contains "$out" "Install (./install): done before" "a done step is skipped"
+
+# --- the documented form: bash <(curl …), with the EMBEDDED keys -----------------------
+# The script is a pipe that bash has read to the end: nothing may be read back
+# from it. Here no BOOTSTRAP_ALLOWED_SIGNERS: the keys in the code decide.
+t_home
+export NO_SYSTEMD=1
+piped() { env -u BOOTSTRAP_ALLOWED_SIGNERS bash <(cat "$1") "${@:2}"; }
+out=$(piped "$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "a release signed by a test key passed the real release keys"
+assert_contains "$out" "release v9.9.9 is NOT signed by a known release key" "piped: the embedded real keys are read, and refuse a test key"
+mine=$(t_tmpdir)/bootstrap
+sed "/^# >>> allowed_signers\$/,/^# <<< allowed_signers\$/{/^#/!c\\
+$(cat "$signers")
+}" "$B" >"$mine"
+grep -qF "$(cut -d' ' -f3- "$signers")" "$mine" || fail "the test copy does not embed the test key"
+out=$(piped "$mine" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) || fail "piped bootstrap failed: $out"
+assert_contains "$out" "engine: v9.9.9 (signature verified)" "piped: the embedded keys verify the release"
+[[ -z $(find "${TMPDIR:-/tmp}" -maxdepth 1 -newer "$mine" -name 'tmp.*' -user "$(id -u)" 2>/dev/null) ]] || fail "the bootstrap left a temporary file"
 
 # --- a run that stops halfway keeps what it left for the person -------------------------
 t_home

@@ -37,7 +37,7 @@ su newuser -c 'set -e
     SSH_ASKPASS=~/.askpass SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ssh-add -q ~/.ssh/id_ed25519_$k </dev/null
   done
   mkdir -p ~/.config/dotfiles && (umask 077 && printf "EMAIL_PERSONAL=p@test.invalid\nEMAIL_GLOBEX=g@test.invalid\n" >~/.config/dotfiles/local.env)
-  /srv/engine/bootstrap --yes --profile example --dir ~/engine
+  bash <(cat /srv/engine/bootstrap) --yes --profile example --dir ~/engine # as documented: bash <(curl …)
   test "$(git -C ~/engine describe --tags)" = v9.9.9
   command -v zsh starship fzf >/dev/null
   test -f ~/.ssh/config

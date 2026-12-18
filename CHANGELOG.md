@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Fixed
 
+- **The one-command setup, `bash <(curl …/bootstrap)`, always stopped at the engine step** with "no release signing key embedded in this bootstrap" (since 0.2.0). It read its release keys back from its own file, and run that way the file is a pipe bash has already read. The keys are now part of the code; the file holding them for `git verify-tag` lives with the bootstrap's state, so a failure leaves no temporary file. Every test ran the bootstrap from a file, with test keys; a test now runs it as documented, through a pipe, with the keys embedded in it. Running it from a downloaded file (`bash bootstrap`) worked and still does.
+
 - The bootstrap forgot what it had left for you when a run stopped further on and was resumed: with `--yes`, a key not yet created was no longer listed after a failed install step. What each step leaves is now kept with its marker and listed on every later run, and the keys are checked on every run, so a key is listed until it exists.
 
 ## [0.2.4] - 2026-12-18

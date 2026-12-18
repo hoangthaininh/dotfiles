@@ -154,6 +154,18 @@ main() {
   if ((sudo)); then step packages-base "Packages: git, gh" packages_base; else info "packages: skipped (--no-sudo)"; fi
 
   # --- 2. the engine, at a verified release ------------------------------------------
+  # The keys allowed to sign release tags — a copy of .github/allowed_signers
+  # (tests/bootstrap.test.sh fails if the two differ). They are the trust anchor:
+  # a release signed by no key here is not run. They are part of the code, not
+  # read back from the file: run as `bash <(curl …)`, the file is a pipe that
+  # bash has already read to the end.
+  release_signers() {
+    cat <<'SIGNERS'
+# >>> allowed_signers
+124787909+hoangthaininh@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMqoWfkwsxvu+/3zg0h3HficOt2fAb3xM5EwKf3Lc5iz
+# <<< allowed_signers
+SIGNERS
+  }
   engine() {
     local signers tag
     if [[ ! -d $dir/.git ]]; then
@@ -169,18 +181,17 @@ main() {
     fi
     tag=${version:-$(git -C "$dir" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)}
     [[ -n $tag ]] || die "no release found in $REPO (use --version main for the edge)"
-    signers=$(mktemp)
+    # Kept with the bootstrap's state (no temporary file left by a failure).
+    mkdir -p "$state"
+    signers=$state/allowed_signers
     if [[ -n ${BOOTSTRAP_ALLOWED_SIGNERS:-} ]]; then # tests only
       cat "$BOOTSTRAP_ALLOWED_SIGNERS" >"$signers"
     else
-      sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/{s/^#: //p}' "${BASH_SOURCE[0]}" >"$signers"
+      release_signers | grep -v '^#' >"$signers" || true
       [[ -s $signers ]] || die "no release signing key embedded in this bootstrap"
     fi
-    if ! git -C "$dir" -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$tag" >/dev/null 2>&1; then
-      rm -f "$signers"
-      die "release $tag is NOT signed by a known release key — refusing to run it"
-    fi
-    rm -f "$signers"
+    git -C "$dir" -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$tag" >/dev/null 2>&1 \
+      || die "release $tag is NOT signed by a known release key — refusing to run it"
     git -C "$dir" -c advice.detachedHead=false checkout --quiet -B main "$tag"
     git -C "$dir" branch --quiet --set-upstream-to=origin/main main 2>/dev/null || true
     info "engine: $tag (signature verified)"
@@ -306,12 +317,5 @@ main() {
   for m in "${manual[@]}"; do info "left for you: $m"; done
   return 0
 }
-
-# The keys allowed to sign release tags — a copy of .github/allowed_signers
-# (tests/bootstrap.test.sh fails if the two differ). They are the trust anchor:
-# a release signed by no key here is not run.
-# >>> allowed_signers
-#: 124787909+hoangthaininh@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMqoWfkwsxvu+/3zg0h3HficOt2fAb3xM5EwKf3Lc5iz
-# <<< allowed_signers
 
 main "$@"
