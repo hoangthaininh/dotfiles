@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `use_age_env` / `use_sops_env`: a decrypted file that is not valid dotenv (an unquoted space, a stray quote) loaded nothing without saying why; it is now named as invalid, and still nothing loads.
+
+### Changed
+
+- Tests cover `use_sops_env` and `use_op_env` (through fakes of their CLIs: values stay literal, failures named), and the bootstrap with an existing profile repository cloned through `gh` (refused without a login).
+
 ## [0.2.1] - 2026-12-18
 
 ### Fixed

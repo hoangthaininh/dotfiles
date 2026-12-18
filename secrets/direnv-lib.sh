@@ -17,11 +17,18 @@
 _dotfiles_secrets_load() {
   local what=$1 out
   shift
+  local parsed
   if ! out=$("$@"); then
     log_error "$what: could not decrypt — nothing loaded"
     return 1
   fi
-  eval "$("${direnv:-direnv}" dotenv bash <(printf '%s\n' "$out"))"
+  # direnv's dotenv parser: values stay data. A line it rejects (an unquoted
+  # $( ), a stray quote) loads nothing at all, and says so.
+  if ! parsed=$("${direnv:-direnv}" dotenv bash <(printf '%s\n' "$out") 2>/dev/null); then
+    log_error "$what: the decrypted file is not valid dotenv (NAME=value; quote values with \$ or spaces) — nothing loaded"
+    return 1
+  fi
+  eval "$parsed"
 }
 
 use_age_env() {

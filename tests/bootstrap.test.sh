@@ -69,6 +69,37 @@ out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail 
 assert_contains "$out" "release v9.9.10 is NOT signed by a known release key" "foreign signature refused"
 [[ ! -e $HOME/.ssh/config ]] || fail "something was installed from an unverified release"
 
+# --- an existing private profile, cloned with gh -----------------------------------------
+t_home
+export NO_SYSTEMD=1
+# The default profile: <engine>/profile, cloned from the profile repository.
+unset PROFILE_PATH
+# Drop the foreign tag of the previous case: the latest tag is a verified one again.
+git -C "$src" tag -d v9.9.10 >/dev/null
+prof=$(t_tmpdir)/profile-repo
+cp -a "$REPO/examples/profile" "$prof"
+git -C "$prof" init -q -b main && git -C "$prof" add -A
+git -C "$prof" -c user.name=P -c user.email=p@test.invalid -c commit.gpgsign=false commit -q -m profile
+ghf=$(t_tmpdir)
+cat >"$ghf/gh" <<EOF
+#!/usr/bin/env bash
+# fake gh: logged in only if \$FAKE_GH_LOGGED_IN; clones me/profile from $prof
+case "\$1 \$2" in
+  "auth status") [[ -n \${FAKE_GH_LOGGED_IN:-} ]] ;;
+  "repo clone") [[ \$3 == me/profile ]] || exit 1; git clone -q "$prof" "\$4" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$ghf/gh"
+dir=$HOME/engine
+out=$(PATH="$ghf:$PATH" "$B" --yes --no-sudo --profile me/profile --dir "$dir" 2>&1) && fail "a private profile was cloned without a gh login"
+assert_contains "$out" "gh is not logged in" "no login, no clone, and it says so"
+out=$(FAKE_GH_LOGGED_IN=1 PATH="$ghf:$PATH" "$B" --yes --no-sudo --profile me/profile --dir "$dir" 2>&1) || fail "bootstrap with a profile repo failed: $out"
+assert_contains "$out" "profile: me/profile in $dir/profile" "the profile repository is cloned"
+[[ -d $dir/profile/.git && -f $dir/profile/identity/globex.conf ]] || fail "the profile was not cloned into the engine"
+mkdir -p "$HOME/Workspace/clients/globex/r" && git -C "$HOME/Workspace/clients/globex/r" init -q
+assert_eq "$(git -C "$HOME/Workspace/clients/globex/r" config user.email)" "work@test.invalid" "the cloned profile is the one installed"
+
 # --- options ------------------------------------------------------------------------
 "$B" --yes --no-sudo --dir "$HOME/x" >/dev/null 2>&1 && fail "--yes without --profile was accepted"
 "$B" --yes --no-sudo --profile 'not a repo' >/dev/null 2>&1 && fail "a bad --profile was accepted"

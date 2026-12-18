@@ -55,4 +55,58 @@ assert_eq "$got" "s3cr3t|a b" "direnv loads the encrypted .env"
 echo garbage >"$p/.env.age"
 got=$(cd "$p" && direnv exec . bash -c 'printf "%s" "${API_TOKEN:-unset}"' 2>/dev/null) || true
 [[ $got != s3cr3t ]] || fail "a broken .env.age still exported values"
+# --- sops and 1Password: the same contract, through fakes of their CLIs -----------
+fk=$(t_tmpdir)
+cat >"$fk/sops" <<EOF
+#!/bin/sh
+[ "\$1 \$2 \$3" = "--decrypt --output-type dotenv" ] || exit 9
+case "\$4" in *bad*) exit 1 ;; esac
+cat <<'DOTENV'
+SOPS_TOKEN=from-sops
+LIT="\$(touch $fk/ran)"
+DOTENV
+EOF
+cat >"$fk/op" <<'EOF'
+#!/bin/sh
+[ "$1 $2" = "read --no-newline" ] || exit 9
+case "$3" in op://Dev/api/token) printf s3cr3t-op ;; *) exit 1 ;; esac
+EOF
+chmod +x "$fk/sops" "$fk/op"
+q=$HOME/proj2
+mkdir -p "$q" && : >"$q/.env.sops" && : >"$q/bad.sops"
+printf 'use_sops_env\nuse_op_env OP_TOKEN op://Dev/api/token\n' >"$q/.envrc"
+(cd "$q" && PATH="$fk:$PATH" direnv allow . 2>/dev/null)
+got=$(cd "$q" && PATH="$fk:$PATH" direnv exec . bash -c 'printf "%s|%s|%s" "$SOPS_TOKEN" "$OP_TOKEN" "$LIT"' 2>"$T_ROOT/direnv.err") || true
+[[ $got == from-sops* ]] || fail "use_sops_env loaded nothing: $(cat "$T_ROOT/direnv.err"); fake: $(cat "$fk/sops")"
+assert_eq "$got" "from-sops|s3cr3t-op|\$(touch $fk/ran)" "sops and op values loaded, kept literal"
+[[ ! -e $fk/ran ]] || fail "a sops value was executed"
+# Failures load nothing and say why.
+printf 'GOOD=1\nBAD=two words\n' >"$q/plain.env" # an unquoted space: not dotenv
+mkdir -p "$fk/plain"
+cat >"$fk/plain/sops" <<EOF
+#!/bin/sh
+cat "$q/plain.env"
+EOF
+chmod +x "$fk/plain/sops"
+printf 'use_sops_env\n' >"$q/.envrc"
+(cd "$q" && direnv allow . 2>/dev/null)
+out=$(cd "$q" && PATH="$fk/plain:$PATH" direnv exec . bash -c 'printf "%s" "${GOOD:-unset}"' 2>&1) || true
+assert_contains "$out" "not valid dotenv" "an invalid dotenv line is named"
+[[ $out == *unset ]] || fail "the valid part of an invalid dotenv file was loaded (all or nothing)"
+printf 'use_sops_env bad.sops\n' >"$q/.envrc"
+(cd "$q" && PATH="$fk:$PATH" direnv allow . 2>/dev/null)
+out=$(cd "$q" && PATH="$fk:$PATH" direnv exec . bash -c 'printf "%s" "${SOPS_TOKEN:-unset}"' 2>&1) || true
+assert_contains "$out" "could not decrypt" "a failing sops says so"
+printf 'use_op_env OP_TOKEN op://Dev/api/missing\n' >"$q/.envrc"
+(cd "$q" && PATH="$fk:$PATH" direnv allow . 2>/dev/null)
+out=$(cd "$q" && PATH="$fk:$PATH" direnv exec . bash -c 'printf "%s" "${OP_TOKEN:-unset}"' 2>&1) || true
+assert_contains "$out" "could not read op://Dev/api/missing" "a failing op read says so"
+printf 'use_op_env 1BAD op://x/y/z\n' >"$q/.envrc"
+(cd "$q" && PATH="$fk:$PATH" direnv allow . 2>/dev/null)
+out=$(cd "$q" && PATH="$fk:$PATH" direnv exec . true 2>&1) || true
+assert_contains "$out" "usage: use_op_env NAME" "a bad variable name is refused"
+printf 'use_sops_env\n' >"$q/.envrc"
+(cd "$q" && direnv allow . 2>/dev/null)
+out=$(cd "$q" && PATH=$(dirname "$(command -v direnv)"):/usr/bin:/bin direnv exec . true 2>&1) || true
+assert_contains "$out" "sops is not installed" "a missing sops is named"
 echo "secrets: ok"

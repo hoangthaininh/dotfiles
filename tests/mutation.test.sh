@@ -50,7 +50,7 @@ gh: wrapper redirects gh auth|bin/gh-identity|gh auth is redirected|s/^    auth 
 healthcheck: service runs a missing program|healthcheck/dotfiles-healthcheck.service.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
 [systemd-analyze] healthcheck: invalid timer|healthcheck/dotfiles-healthcheck.timer|Failed to parse calendar specification|s/^OnCalendar=.*/OnCalendar=nonsense/
 secrets: helpers not deployed|secrets/module.sh|dotfiles-secrets.sh missing|/link "$DOTFILES\/secrets\/direnv-lib.sh"/d
-[age] secrets: .env values executed|secrets/direnv-lib.sh|use_age_env round trip|s|eval "$("${direnv:-direnv}" dotenv bash <(printf '%s\\n' "$out"))"|eval "$out"|
+[age] secrets: .env values executed|secrets/direnv-lib.sh|use_age_env round trip|s|eval "$parsed"|eval "$out"|
 agents: private keys not denied|agents/claude-settings.json|does not deny Read(~/.ssh/id_*)|/"Read(~\/.ssh\/id_\*)",/d
 agents: rules not deployed to Claude Code|agents/module.sh|does not start with the managed rules|/put_block "$tmp\/block" "$tmp\/seed" "$HOME\/.claude\/CLAUDE.md" 644/d
 starship: invalid config|starship/starship.toml|starship: [ERROR]|s/^add_newline = true/add_newline = maybe/
