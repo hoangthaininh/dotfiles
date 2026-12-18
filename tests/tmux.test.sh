@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# tmux module: config loads (twice: reload is idempotent), local.conf wins and
+# survives installs, splits keep the directory, tmux-project names sessions.
+# Every server here uses its own socket under $T_ROOT (never the user's).
+# shellcheck disable=SC2016  # tmux formats in single quotes are expanded by tmux
+# shellcheck source=helpers.sh
+source "$(dirname -- "$0")/helpers.sh"
+command -v tmux >/dev/null || fail "tmux is not installed"
+
+t_home
+"$REPO/install" --no-systemd tmux >/dev/null 2>&1 || fail "install tmux failed"
+S=$T_ROOT/probe.tmux
+tm() { tmux -S "$S" "$@" </dev/null; }
+tm -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300'
+
+# --- config ------------------------------------------------------------------------
+for i in 1 2; do
+  out=$(tm source-file "$HOME/.config/tmux/tmux.conf" 2>&1) || fail "config load #$i: $out"
+done
+assert_eq "$(tm show -s terminal-features | grep -c RGB)" "1" "reload must not duplicate array entries"
+assert_eq "$(tm show -g update-environment | grep -c WAYLAND_DISPLAY)" "1" "reload must not duplicate update-environment"
+assert_eq "$(tm show -gv prefix) $(tm show -gv prefix2)" "C-Space C-b" "prefix"
+assert_eq "$(tm show -gwv mode-keys)" "vi" "copy mode keys"
+for k in c '|' - % '"'; do
+  tm list-keys -T prefix "$k" | grep -q 'pane_current_path' || fail "prefix $k does not keep the directory"
+done
+
+# A split really opens in the pane's directory.
+mkdir -p "$HOME/proj/deep"
+# pane_path <target> — the pane's directory, once its process has started (≤ 2 s).
+pane_path() {
+  local i p
+  for i in {1..20}; do
+    p=$(tm display -p -t "$1" '#{pane_current_path}')
+    [[ $p == "$HOME"/* ]] && break
+    sleep 0.1
+  done
+  printf '%s' "$p"
+}
+tm new-window -t probe -c "$HOME/proj/deep" 'sleep 300'
+[[ $(pane_path probe) == "$HOME/proj/deep" ]] || fail "new-window -c did not start in the directory"
+tm split-window -t probe -c '#{pane_current_path}' 'sleep 300'
+assert_eq "$(pane_path probe)" "$HOME/proj/deep" "split keeps the directory"
+
+# --- local.conf: sourced last, created once, never overwritten ---------------------------
+echo 'set -g history-limit 1234' >>"$HOME/.config/tmux/local.conf"
+tm source-file "$HOME/.config/tmux/tmux.conf"
+assert_eq "$(tm show -gv history-limit)" "1234" "local.conf must override the shared config"
+assert_contains "$("$REPO/install" --no-systemd tmux 2>&1)" "done: 0 changed" "re-install must be a no-op"
+grep -qx 'set -g history-limit 1234' "$HOME/.config/tmux/local.conf" || fail "install overwrote local.conf"
+echo 'set -g no-such-option 1' >>"$HOME/.config/tmux/local.conf"
+out=$("$REPO/doctor" --no-systemd tmux 2>&1) && fail "doctor accepted a broken local.conf"
+assert_contains "$out" "no-such-option" "doctor must name the bad option"
+sed -i '/no-such-option/d' "$HOME/.config/tmux/local.conf"
+
+# --- ~/.tmux.conf shadows the managed config ------------------------------------------
+touch "$HOME/.tmux.conf"
+assert_contains "$("$REPO/install" --no-systemd tmux 2>&1)" "tmux.conf exists" "install must flag ~/.tmux.conf"
+assert_contains "$("$REPO/doctor" --no-systemd tmux 2>&1)" "WARN" "doctor must flag ~/.tmux.conf"
+rm -f "$HOME/.tmux.conf"
+
+# --- tmux-project ---------------------------------------------------------------------------
+# It talks to the default server of $TMUX_TMPDIR (isolated by t_home).
+tp() { "$HOME/.local/bin/tmux-project" "$@" </dev/null; }
+mkdir -p "$HOME/a/web" "$HOME/b/web" "$HOME/my.app"
+assert_eq "$(tp -d "$HOME/a/web")" "web" "session named after the directory"
+assert_eq "$(tp -d "$HOME/a/web")" "web" "same directory → same session"
+assert_eq "$(tp -d "$HOME/b/web")" "b-web" "name clash → parent prefixed"
+assert_eq "$(tp -d "$HOME/my.app")" "my_app" "tmux-forbidden characters replaced"
+assert_eq "$(tmux list-sessions -F '#S' | sort | tr '\n' ' ')" "b-web my_app web " "exactly one session per directory"
+assert_eq "$(tmux display -p -t '=b-web:' '#{session_path}')" "$HOME/b/web" "session starts in its directory"
+ln -s "$HOME/a" "$HOME/a-link"
+assert_eq "$(tp -d "$HOME/a-link/web")" "web" "a symlinked path reuses the directory's session"
+out=$(tp -d "$HOME/nope" 2>&1) && fail "a missing directory was accepted"
+assert_contains "$out" "not a directory: $HOME/nope" "missing directory message names it"
+tmux kill-server
+
+# --- doctor (clean) --------------------------------------------------------------------
+"$REPO/doctor" --no-systemd tmux >"$T_ROOT/doctor.out" 2>&1 || {
+  cat "$T_ROOT/doctor.out"
+  fail "tmux doctor failed on a clean install"
+}
+echo "tmux: ok"

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make check)",
+      "Bash(make check-fast)",
+      "Bash(make lint)",
+      "Bash(make lint-docs)",
+      "Bash(make coverage)",
+      "Bash(make help)",
+      "Bash(tests/run)",
+      "Bash(tests/run *)",
+      "Bash(./install --dry-run)",
+      "Bash(./install --check)",
+      "Bash(./install --list)",
+      "Bash(./install --deps)",
+      "Bash(./doctor)",
+      "Bash(./doctor --json)",
+      "Bash(./restore --list)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(tools/release --dry-run)",
+      "Bash(./install --version)",
+      "Bash(./doctor --version)",
+      "Bash(make ci-local)",
+      "Bash(tools/ci-local *)"
+    ],
+    "ask": [
+      "Bash(./install)",
+      "Bash(./restore *)",
+      "Bash(make hooks)",
+      "Bash(git push *)",
+      "Bash(git tag *)",
+      "Bash(systemctl --user *)",
+      "Bash(tools/release)",
+      "Bash(tools/release --publish)",
+      "Bash(make release)",
+      "Bash(make publish)"
+    ],
+    "deny": [
+      "Read(~/.ssh/id_*)",
+      "Read(~/.config/age/**)",
+      "Read(~/.config/dotfiles/local.env)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(.env)",
+      "Read(.env.*)"
+    ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  }
+}

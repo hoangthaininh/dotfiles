@@ -1,0 +1,10 @@
+# gitleaks configuration: the default rules, plus one narrow allowance.
+title = "dotfiles"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Lines `key = id_ed25519_<name>` (an SSH key FILE NAME in identity files) are names, not secrets — nothing else is allowed"
+regexTarget = "match"
+regexes = ['''(?m)^\s*key\s*=\s*id_(ed25519|ecdsa|rsa)(_sk)?[A-Za-z0-9._-]*\s*$''']

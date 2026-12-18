@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# release — cut a release of the engine (ADR 0032, 0033). Run from the repository.
+#
+# Usage: tools/release [--dry-run]       prepare: release commit + signed tag, LOCALLY
+#        tools/release --to X.Y.Z        prepare a chosen version (e.g. 1.0.0, ADR 0033)
+#        tools/release --publish         push main and the tag; CI makes the GitHub release
+#        tools/release --check-tag TAG   (CI) TAG is annotated, in CHANGELOG.md, on main
+#
+# The version comes from the Unreleased section of CHANGELOG.md:
+#                     0.y.z (initial development)    from 1.0.0
+#   "**Breaking:**"   MINOR  (0.1.4 → 0.2.0)         MAJOR  (1.4.2 → 2.0.0)
+#   "### Added"       PATCH  (0.1.4 → 0.1.5)         MINOR  (1.4.2 → 1.5.0)
+#   anything else     PATCH                          PATCH
+# A Breaking entry needs an "### Upgrading" subsection. The first release (no
+# tag yet) is 0.1.0. Leaving 0.y.z for 1.0.0 is a decision: only with --to.
+# Conventional Commits since the last tag must agree: a breaking commit (type!:
+# or "BREAKING CHANGE") needs a Breaking entry; a feat commit needs Added.
+#
+# Prepare refuses unless: on main, nothing uncommitted, main == origin/main,
+# and CI passed for that commit. It never pushes; --publish does, and only that.
+set -euo pipefail
+shopt -s inherit_errexit
+
+die() {
+  echo "release: $*" >&2
+  exit 1
+}
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"; }
+
+repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repository"
+cd "$repo"
+CL=CHANGELOG.md
+VERSION_RE='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+FIRST=v0.1.0
+
+# last_tag — the latest release tag, or nothing before the first release.
+last_tag() { git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true; }
+
+# body_of <heading> — the lines under "## <heading>", up to the next "## ".
+body_of() {
+  awk -v h="## $1" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' "$CL" \
+    | sed -e '/./,$!d' -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+}
+
+# next_version <last tag or ""> <unreleased body> — prints "vX.Y.Z kind".
+next_version() {
+  local last=$1 body=$2 major minor patch breaking=0 added=0
+  if grep -qE '^- \*\*Breaking:\*\*' <<<"$body"; then
+    breaking=1
+    grep -qx '### Upgrading' <<<"$body" \
+      || die "a Breaking entry needs an '### Upgrading' subsection in Unreleased: say how to migrate"
+  fi
+  grep -qx '### Added' <<<"$body" && added=1
+  if [[ -z $last ]]; then
+    echo "$FIRST first"
+    return
+  fi
+  [[ $last =~ $VERSION_RE ]] || die "last tag '$last' is not vX.Y.Z"
+  major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+  if ((major == 0)); then # initial development: breaking → minor, the rest → patch
+    if ((breaking)); then echo "v0.$((minor + 1)).0 minor"; else echo "v0.$minor.$((patch + 1)) patch"; fi
+  elif ((breaking)); then
+    echo "v$((major + 1)).0.0 major"
+  elif ((added)); then
+    echo "v$major.$((minor + 1)).0 minor"
+  else
+    echo "v$major.$minor.$((patch + 1)) patch"
+  fi
+}
+
+# check_commits <last tag or ""> <unreleased body> — commits and changelog must agree.
+check_commits() {
+  local last=$1 body=$2 range subjects bodies
+  range=${last:+$last..}HEAD
+  subjects=$(git log "$range" --format=%s | grep -v '^chore(release):' || true)
+  bodies=$(git log "$range" --format=%b)
+  if grep -qE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -q '^BREAKING CHANGE' <<<"$bodies"; then
+    [[ -z $last ]] || grep -qE '^- \*\*Breaking:\*\*' <<<"$body" \
+      || die "a commit since $last is breaking (type!: or BREAKING CHANGE), but Unreleased has no '- **Breaking:**' entry"
+  fi
+  if grep -qE '^feat(\(|!|:)' <<<"$subjects"; then
+    grep -qx '### Added' <<<"$body" \
+      || die "a feat commit since ${last:-the start} has no '### Added' entry in Unreleased (or it is not a feature: change its type)"
+  fi
+  return 0
+}
+
+preconditions() {
+  [[ $(git symbolic-ref --short HEAD 2>/dev/null) == main ]] || die "not on main"
+  [[ -z $(git status --porcelain) ]] || die "uncommitted changes: commit or stash them first"
+  if [[ -n ${RELEASE_SKIP_REMOTE:-} ]]; then return 0; fi # tests only
+  git fetch -q origin main --tags
+  [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || die "main is not origin/main: push (and let CI pass) first"
+  command -v gh >/dev/null || die "gh is needed to check CI"
+  local ci
+  ci=$(gh run list --commit "$(git rev-parse HEAD)" --workflow ci --event push --json status,conclusion \
+    -q '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null) || ci=
+  [[ $ci == "completed success" ]] || die "CI has not passed for HEAD (${ci:-no run found}): wait for it, or fix it"
+}
+
+# prepare <dry 0|1> [X.Y.Z chosen]
+prepare() {
+  local dry=$1 to=${2:-} last body nv next kind version date base link notes
+  preconditions
+  last=$(last_tag)
+  body=$(body_of '[Unreleased]')
+  [[ -n ${body//[[:space:]]/} ]] || die "nothing to release: Unreleased in $CL is empty"
+  check_commits "$last" "$body"
+  nv=$(next_version "$last" "$body") # not < <( ): a die in there would be lost
+  read -r next kind <<<"$nv"
+  if [[ -n $to ]]; then
+    [[ v$to =~ $VERSION_RE ]] || die "--to needs X.Y.Z, got '$to'"
+    [[ -z $last ]] || [[ $(printf '%s\n%s\n' "${last#v}" "$to" | sort -V | tail -n1) == "$to" && v$to != "$last" ]] \
+      || die "--to $to is not newer than $last"
+    next=v$to kind=chosen
+  fi
+  version=${next#v}
+  date=${RELEASE_DATE:-$(date +%F)}
+  printf 'release: %s → %s (%s)\n\n%s\n' "${last:-(none)}" "$next" "$kind" "$body"
+  ((dry)) && return 0
+
+  git rev-parse -q --verify "refs/tags/$next" >/dev/null && die "tag $next exists already"
+  base=$(sed -nE 's|^\[Unreleased\]: (https://github\.com/[^/]+/[^/]+)/.*$|\1|p' "$CL")
+  [[ -n $base ]] || die "$CL has no '[Unreleased]: https://github.com/<owner>/<repo>/…' link"
+  if [[ -n $last ]]; then link="$base/compare/$last...$next"; else link="$base/releases/tag/$next"; fi
+  awk -v v="$version" -v d="$date" -v tag="$next" -v base="$base" -v link="$link" '
+    /^## \[Unreleased\]/ { print; print ""; print "## [" v "] - " d; next }
+    /^\[Unreleased\]: / { print "[Unreleased]: " base "/compare/" tag "...HEAD"; print "[" v "]: " link; next }
+    { print }' "$CL" >"$CL.tmp"
+  mv -f "$CL.tmp" "$CL"
+  git add "$CL"
+  git commit -q -m "chore(release): $next"
+  git verify-commit HEAD >/dev/null 2>&1 || die "the release commit is not signed (check commit.gpgsign and the signing key)"
+  notes=$(body_of "[$version]")
+  git tag -a "$next" -m "$next" -m "$notes"
+  git verify-tag "$next" >/dev/null 2>&1 || {
+    git tag -d "$next" >/dev/null
+    die "the tag is not signed (check tag.gpgsign and the signing key); tag removed"
+  }
+  printf '\nrelease: %s committed and tagged (signed). Review, then publish:\n  make publish\n' "$next"
+}
+
+# publish — push main and the release tag together; the release workflow does the rest.
+publish() {
+  local tag
+  [[ $(git symbolic-ref --short HEAD 2>/dev/null) == main ]] || die "not on main"
+  tag=$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null) \
+    || die "HEAD is not a release tag: run make release first"
+  git verify-tag "$tag" >/dev/null 2>&1 || die "$tag is not signed"
+  [[ -n $(body_of "[${tag#v}]") ]] || die "$CL has no section for $tag"
+  git push --atomic origin main "refs/tags/$tag"
+  echo "release: $tag pushed — the release workflow verifies it and creates the GitHub release"
+}
+
+# check_tag <tag> — for CI: annotated, has a changelog section, is on main.
+check_tag() {
+  local tag=$1
+  [[ $tag =~ $VERSION_RE ]] || die "'$tag' is not vX.Y.Z"
+  [[ $(git cat-file -t "refs/tags/$tag" 2>/dev/null) == tag ]] || die "$tag is not an annotated tag"
+  grep -qE "^## \[${tag#v}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$CL" || die "$CL has no '## [${tag#v}] - <date>' section"
+  git merge-base --is-ancestor "$tag^{commit}" "${RELEASE_MAIN_REF:-origin/main}" || die "$tag is not on main"
+  echo "release: $tag is annotated, in $CL, and on main"
+}
+
+case ${1:-} in
+  "") prepare 0 ;;
+  --dry-run | -n) prepare 1 ;;
+  --to) prepare 0 "${2:?--to needs a version, e.g. --to 1.0.0}" ;;
+  --publish) publish ;;
+  --check-tag) check_tag "${2:?--check-tag needs a tag}" ;;
+  -h | --help) usage ;;
+  *) die "unknown option: $1 (see --help)" ;;
+esac

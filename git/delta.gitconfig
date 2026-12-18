@@ -1,0 +1,20 @@
+# ~/.config/git/delta.gitconfig — git module (symlink), included by
+# ~/.config/git/config. Linked ONLY while delta (package git-delta) is
+# installed: `core.pager = delta` without delta would break every git command
+# that pages. Guide: docs/ssh-git.md#reading-diffs-delta. ADR 0019.
+
+[core]
+	pager = delta
+[interactive]
+	# `git add -p` needs exactly one output line per input line: colour only,
+	# no decorations (./doctor checks the line count).
+	diffFilter = delta --color-only
+
+[delta]
+	# n / N jump between files in the pager.
+	navigate = true
+	line-numbers = true
+	# Light or dark syntax theme is chosen from the terminal's background
+	# (delta asks the terminal), like the prompt and tmux follow its theme.
+	detect-dark-light = auto
+	# Side by side on demand: DELTA_FEATURES=+side-by-side git diff

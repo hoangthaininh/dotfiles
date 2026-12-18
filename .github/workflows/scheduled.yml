@@ -1,0 +1,44 @@
+# Weekly: the whole CI against today's Ubuntu packages (catches changes in the
+# distribution before a push does), and the pinned forge host keys against the
+# ones GitHub and GitLab publish (opens an issue; never re-pins by itself).
+name: scheduled
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Monday 06:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] -- the documented form; actionlint rejects "$/"
+
+  hostkeys:
+    name: pinned host keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # report a change; re-pinning is a reviewed commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Published keys still match the pins
+        id: compare
+        run: |
+          ssh/refresh-hostkeys
+          git diff --exit-code -- ssh/known_hosts.pinned
+      - name: Report a change
+        if: failure() && steps.compare.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Pinned forge host keys differ from the published ones"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number')" ]; then
+            gh issue create --title "$title" --body "The weekly check found a difference: $RUN_URL. Verify the new keys out of band, then run \`make refresh-hostkeys\` and review the diff (docs/ssh-git.md)."
+          fi

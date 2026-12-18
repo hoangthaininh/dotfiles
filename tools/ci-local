@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# ci-local — run the CI jobs on this machine, the way CI runs them (ADR 0034):
+# the same ubuntu:26.04 image, the same setup script, the same make targets.
+#
+# Usage: tools/ci-local [job...]    jobs: workflows lint test mutation e2e secrets
+#                                   (default: all of them)
+# The repository is copied read-only into a throwaway container (uncommitted
+# changes included; profile/ and other ignored files excluded); nothing on
+# this machine changes. Needs docker.
+set -euo pipefail
+shopt -s inherit_errexit
+
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"; }
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+IMAGE=ubuntu:26.04
+ALL=(workflows lint test mutation e2e secrets)
+case ${1:-} in -h | --help)
+  usage
+  exit 0
+  ;;
+*) ;;
+esac
+jobs=("$@")
+((${#jobs[@]})) || jobs=("${ALL[@]}")
+for j in "${jobs[@]}"; do
+  [[ " ${ALL[*]} " == *" $j "* ]] || {
+    echo "ci-local: unknown job '$j' (jobs: ${ALL[*]})" >&2
+    exit 2
+  }
+done
+command -v docker >/dev/null || {
+  echo "ci-local: docker is needed" >&2
+  exit 1
+}
+
+rc=0 container=()
+for j in "${jobs[@]}"; do
+  if [[ $j == workflows ]]; then # runs on the host, like the CI job (docker images)
+    echo "── workflows"
+    (cd "$repo" && CI=true make -s lint-workflows) || rc=1
+  else
+    container+=("$j")
+  fi
+done
+if ((${#container[@]})); then
+  # The tracked and untracked-but-not-ignored files, with history: a clean
+  # checkout plus your working changes, never profile/ or other ignored data.
+  stage=$(mktemp -d "${TMPDIR:-/tmp}/ci-local.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  git -C "$repo" ls-files -z --cached --others --exclude-standard \
+    | (cd "$repo" && xargs -0 cp --parents -a -t "$stage" 2>/dev/null) || true
+  cp -a "$repo/.git" "$stage/.git"
+  docker run --rm -v "$stage":/src:ro -e CI=true "$IMAGE" bash -c '
+    set -uo pipefail
+    cp -a /src /work && cd /work
+    .github/ci/setup.sh || exit 1
+    rc=0
+    for j in "$@"; do
+      echo "── $j"
+      make -s "ci-$j" || { echo "ci-local: job $j FAILED"; rc=1; }
+    done
+    exit $rc' _ "${container[@]}" || rc=1
+fi
+if ((rc == 0)); then echo "ci-local: all jobs passed (${jobs[*]})"; else echo "ci-local: FAILED" >&2; fi
+exit "$rc"

@@ -1,0 +1,143 @@
+# CI: every pull request, every push to main, and every release (called by
+# release.yml). Jobs run in parallel; ci-ok is the one required check.
+# Each job runs a make target, so `make ci-local` runs the same thing (ADR 0034).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A new push to a pull request replaces its running CI; main and tags never.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflows:
+    name: workflows (actionlint, zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-workflows
+        env:
+          CI: "true"
+
+  lint:
+    name: lint (shell, docs)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04 # the supported platform, not the runner's own Ubuntu
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Git, for a real checkout
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Packages
+        run: .github/ci/setup.sh
+      - run: make ci-lint
+
+  test:
+    name: tests + coverage
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Git, for a real checkout
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: .github/ci/setup.sh
+      - run: make ci-test
+      - name: Coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  mutation:
+    name: mutation
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Git, for a real checkout
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: .github/ci/setup.sh
+      - run: make ci-mutation
+
+  e2e:
+    name: e2e (real user, real $HOME)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Git, for a real checkout
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: .github/ci/setup.sh
+      - run: make ci-e2e
+
+  secrets:
+    name: secrets (gitleaks, every commit)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Git, for a real checkout
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # every commit, not only the last
+      - name: Packages
+        run: .github/ci/setup.sh
+      - run: make ci-secrets
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [workflows, lint, test, mutation, e2e, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done

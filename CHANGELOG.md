@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+**Versions** ([ADR 0033](docs/adr/0033-restart-at-0.1.0.md)): this is **0.y.z, initial development** — the contract (the profile layer format, `local.env` names, command-line options, the `doctor --json` schema) may still change. While in 0.y.z, a **Breaking** change raises the minor number (0.1.4 → 0.2.0) and comes with Upgrading notes; everything else raises the patch number. 1.0.0 will be a deliberate decision, recorded in an ADR. Anything removed is deprecated, with a warning, first.
+
+## [Unreleased]
+
+First public release.
+
+### Added
+
+- **Identities by directory:** under each identity's directories, Git commits, SSH pushes, commit signatures, `gh` and the prompt use that identity; anywhere else commits are refused. Any number of accounts and forges; SSH keys routed by tag, never by URL; SSH commit signing with allowed signers; forge host keys pinned, never trusted on first use.
+- **Profile layers:** the engine is separate from your data. Your identities, hosts and preferences live in your own (private) repository, cloned into `profile/`; an organisation's layer can come first. A fictional example profile (`examples/profile/`) to start from.
+- **Modules:** `ssh`, `git` (delta as the pager), `identity`, `zsh` (fast, layered; Node per directory; fzf, zoxide, direnv), `starship`, `tmux` (sessions per project), `secrets` (age-encrypted `.env.age` files loaded by direnv, never plaintext on disk), `agents` (machine-wide rules for Claude Code and Codex, secrets denied), `healthcheck` (a monthly `./doctor --online`).
+- **`./install`:** idempotent, `--dry-run` and `--check` (drift), backups, a lock against concurrent runs; fails closed on missing or doubtful input, with file, line and command for an unexpected failure.
+- **`./restore`:** puts back what an install run replaced.
+- **`./doctor`:** drift plus behaviour checks of every module, `--online` (forge logins, a newer release), `--sign` (a signed commit per identity), `--json` (a versioned machine-readable report).
+- **Versions and releases:** `--version` everywhere; `make release` derives the next version from this changelog and makes a signed commit and tag; `make publish` pushes them; CI verifies the tag's signature and publishes the release with a source archive, checksums and build provenance.
+- **Quality gates:** shellcheck (with optional checks), shfmt, markdownlint, codespell, actionlint and zizmor; unit, end-to-end (also as a real user with a real `$HOME`), idempotency, multi-account, profile, secrets, restore, release and mutation tests (every mutant must die for its own reason); line coverage with a floor; privacy test and gitleaks. CI jobs run in parallel and locally with `make ci-local`.
+- **Documentation:** a machine guide, module guides, architecture, threat model, glossary, contributing and security policies, and an ADR for every decision.
+
+Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
+
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/commits/main

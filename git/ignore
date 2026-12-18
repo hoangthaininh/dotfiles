@@ -1,0 +1,28 @@
+# ~/.config/git/ignore — global ignore (dotfiles, git module).
+# A last line of defence; it does not replace a repository's own .gitignore.
+
+# OS / editors
+.DS_Store
+*.swp
+.idea/
+# .vscode/ is NOT ignored globally: many repos commit .vscode/settings.json on purpose.
+
+# Dependencies / build output
+node_modules/
+__pycache__/
+.direnv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+# Encrypted, meant to be committed (secrets module, docs/secrets.md).
+!.env.age
+!.env.sops
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+
+# Tools
+**/.claude/settings.local.json

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# tmux-project — one tmux session per project directory: create it, or go back to it.
+#
+# Usage: tmux-project [-d] [dir]
+#   dir   project directory; without it, pick one with fzf from zoxide's
+#         history (falls back to the current directory)
+#   -d    create the session if needed, print its name, do not attach
+#
+# Session name = directory name (tmux forbids "." and ":"). When another
+# directory already owns that name, the parent is prefixed: acme-web.
+# Inside tmux it switches the client; outside it attaches.
+# Bound to prefix f (in a popup) by ~/.config/tmux/tmux.conf.
+set -euo pipefail
+
+detach=0
+if [[ ${1:-} == -d ]]; then
+  detach=1
+  shift
+fi
+case ${1:-} in
+  -h | --help)
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
+    exit 0
+    ;;
+  *) ;;
+esac
+(($# <= 1)) || {
+  echo "usage: tmux-project [-d] [dir]" >&2
+  exit 2
+}
+
+pick() {
+  if command -v fzf >/dev/null && command -v zoxide >/dev/null; then
+    zoxide query --list | fzf --prompt='project> ' --height=100% --reverse --no-sort \
+      --preview 'ls -A --color=always {} | head -50'
+  else
+    pwd
+  fi
+}
+
+# shellcheck disable=SC2310  # pick runs in || on purpose: a cancelled fzf is not an error
+dir=${1:-$(pick)} || exit 0 # fzf cancelled
+[[ -n $dir ]] || exit 0
+# Physical path: one session per directory, however it was reached (symlinks).
+given=$dir
+dir=$(cd -- "$given" 2>/dev/null && pwd -P) || {
+  echo "tmux-project: not a directory: $given" >&2
+  exit 1
+}
+
+sanitize() { tr '.:' '__' <<<"$1"; }
+# owner <name> — start directory of an existing session, empty if none
+owner() { tmux display-message -p -t "=$1:" '#{session_path}' 2>/dev/null || true; }
+
+name=$(sanitize "$(basename -- "$dir")")
+[[ $dir == / ]] && name=root
+o=$(owner "$name")
+if [[ -n $o && $o != "$dir" ]]; then
+  name=$(sanitize "$(basename -- "$(dirname -- "$dir")")-$(basename -- "$dir")")
+  o=$(owner "$name")
+  [[ -z $o || $o == "$dir" ]] || {
+    echo "tmux-project: session '$name' belongs to $o — use: tmux new -s <name> -c $dir" >&2
+    exit 1
+  }
+fi
+[[ -n $o ]] || tmux new-session -d -s "$name" -c "$dir"
+
+if ((detach)); then
+  printf '%s\n' "$name"
+elif [[ -n ${TMUX:-} ]]; then
+  tmux switch-client -t "=$name"
+else
+  exec tmux attach-session -t "=$name"
+fi

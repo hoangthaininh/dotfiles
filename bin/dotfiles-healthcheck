@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# dotfiles-healthcheck — run ./doctor unattended and say something only if
+# it found a problem. Started monthly by dotfiles-healthcheck.timer
+# (healthcheck module, docs/healthcheck.md); can also be run by hand.
+#
+#   - waits up to HEALTHCHECK_NET_WAIT seconds (default 120) for the network;
+#     without it, runs the offline checks only instead of reporting outages
+#   - log: ~/.local/state/dotfiles/healthcheck/<timestamp>.log (last 12 kept),
+#     last.log → newest, last.status: "<epoch> <exit> <fails> <warns> <mode>",
+#     last.json: the doctor's JSON report (for fleet tools; ADR 0028)
+#   - FAIL or WARN → desktop notification (notify-send), and the journal
+#   - exit status = the doctor's
+set -uo pipefail
+
+DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/healthcheck
+KEEP=12
+mkdir -p "$STATE"
+
+# Reachability of the forge the online checks talk to (host/port; tests override).
+PROBE=${HEALTHCHECK_PROBE:-github.com/22}
+online() { timeout 5 bash -c "exec 3<>/dev/tcp/$PROBE" 2>/dev/null; }
+
+# A user service may start without the session bus in its environment; the
+# bus socket's location is fixed, so notifications still find the desktop.
+if [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} && -S ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus ]]; then
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus
+fi
+
+mode=online
+waited=0
+until online; do
+  if ((waited >= ${HEALTHCHECK_NET_WAIT:-120})); then
+    mode=offline
+    break
+  fi
+  sleep 10
+  waited=$((waited + 10))
+done
+
+args=(--json)
+[[ $mode == online ]] && args+=(--online)
+log=$STATE/$(date +%Y%m%d-%H%M%S).log
+{
+  echo "dotfiles healthcheck — $(date -Is) — $mode"
+  [[ $mode == online ]] || echo "network unreachable after ${waited}s: online checks skipped"
+  # The JSON report is the doctor's stdout; its human report goes to the log.
+  "$DOTFILES/doctor" "${args[@]}" </dev/null >"$STATE/last.json.tmp"
+} >"$log" 2>&1
+rc=$?
+mv -f "$STATE/last.json.tmp" "$STATE/last.json"
+
+# Totals over every "Result: N FAIL, M WARN" line (one per module doctor).
+read -r fails warns < <(sed 's/\x1b\[[0-9;]*m//g' "$log" \
+  | awk '/Result: [0-9]+ FAIL, [0-9]+ WARN/ { for (i = 1; i <= NF; i++) { if ($i ~ /^FAIL,?$/) f += $(i-1); if ($i ~ /^WARN$/) w += $(i-1) } } END { print f + 0, w + 0 }')
+((rc == 0 || fails > 0)) || fails=1 # failed without a result line (drift, crash)
+ln -sfn "$(basename "$log")" "$STATE/last.log"
+printf '%s %s %s %s %s\n' "$(date +%s)" "$rc" "$fails" "$warns" "$mode" >"$STATE/last.status"
+logs=("$STATE"/*-*.log) # <date>-<time>.log (not last.log): name order is time order
+((${#logs[@]} <= KEEP)) || rm -f -- "${logs[@]:0:${#logs[@]}-KEEP}"
+
+summary="dotfiles doctor: $fails FAIL, $warns WARN ($mode)"
+echo "$summary — $log"
+if ((fails > 0 || warns > 0)); then
+  urgency=normal
+  ((fails > 0)) && urgency=critical
+  if command -v notify-send >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    notify-send --app-name=dotfiles --urgency="$urgency" --icon=dialog-warning \
+      "$summary" "Details: ${log/#"$HOME"/\~}
+Fix: cd ${DOTFILES/#"$HOME"/\~} && ./doctor" || true
+  fi
+fi
+exit "$rc"

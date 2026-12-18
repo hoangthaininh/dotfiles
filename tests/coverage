@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# tests/coverage — line coverage of the engine (kcov) over the whole test suite,
+# with a floor that only goes up (ADR 0029).
+#   tests/coverage [tests/run args]   run (e.g. --fast), print the summary, enforce the floors
+#   COVERAGE_DIR=dir          where the HTML report goes (default: coverage/)
+# Counted: every bash file of the repo outside tests/. Tests that run on a copy
+# of the repo in a temp dir (mutation, profile, …) are not counted, so the
+# real coverage is somewhat higher than reported.
+set -euo pipefail
+
+# Floors: 2 points under the lowest of 7 measurements (80–81% total, 84–86%
+# lib/): kcov loses some bash trace lines when tests redirect stderr, so a
+# floor at the measured value fails at random. Raise them, never lower them.
+MIN_TOTAL=78
+MIN_LIB=82
+
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+out=${COVERAGE_DIR:-$repo/coverage}
+for t in kcov jq; do
+  command -v "$t" >/dev/null || {
+    echo "coverage: $t missing — sudo apt install -y $t" >&2
+    exit 1
+  }
+done
+rm -rf "$out"
+# kcov's tracing of child shells is noisy: keep it in a log, show it on failure.
+mkdir -p "$out"
+kcov --include-path="$repo" --exclude-path="$repo/tests,$repo/.git" "$out" "$repo/tests/run" "$@" >"$out/tests.log" 2>&1 || {
+  grep -E '^(FAIL|--) ' "$out/tests.log" >&2 || tail -n 40 "$out/tests.log" >&2
+  echo "coverage: the test suite failed under kcov (full log: ${out#"$repo"/}/tests.log)" >&2
+  exit 1
+}
+json=$(find "$out" -path '*/run.*/coverage.json' | head -n1)
+[[ -n $json ]] || {
+  echo "coverage: no report produced in $out" >&2
+  exit 1
+}
+
+total=$(jq -r '.percent_covered | tonumber | floor' "$json")
+lib=$(jq -r --arg r "$repo/lib/" '
+  [.files[] | select(.file | startswith($r))] as $f
+  | (($f | map(.covered_lines | tonumber) | add) * 100 / ($f | map(.total_lines | tonumber) | add)) | floor' "$json")
+jq -r --arg r "$repo/" '.files[] | "\(.percent_covered | tonumber | floor)%\t\(.covered_lines)/\(.total_lines)\t\(.file | ltrimstr($r))"' "$json" | sort -n
+printf -- '-- coverage: %d%% total (floor %d%%), %d%% lib/ (floor %d%%) — report: %s\n' \
+  "$total" "$MIN_TOTAL" "$lib" "$MIN_LIB" "${out#"$repo"/}/index.html"
+# In CI: the result in the job summary. (Backticks below are Markdown, not shell.)
+# shellcheck disable=SC2016
+if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+  {
+    printf '### Coverage\n\n| | Covered | Floor |\n|---|---|---|\n| Total | %d%% | %d%% |\n| `lib/` | %d%% | %d%% |\n\n' "$total" "$MIN_TOTAL" "$lib" "$MIN_LIB"
+    printf '### Tests\n\n```text\n%s\n```\n' "$(grep -E '^(ok|FAIL|--) ' "$out/tests.log")"
+  } >>"$GITHUB_STEP_SUMMARY"
+fi
+((total >= MIN_TOTAL && lib >= MIN_LIB)) || {
+  echo "coverage: below the floor" >&2
+  exit 1
+}

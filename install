@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# install — deploy dotfiles modules into $HOME. Idempotent; never uses sudo.
+#
+# Usage: ./install [options] [module...]      (default: lib/modules.sh)
+#   -n, --dry-run     show what would change; change nothing
+#       --check       like --dry-run, but exit 1 if anything would change (drift)
+#       --no-systemd  do not touch systemd --user units (tests, CI, containers)
+#   -v, --verbose     also list items that are already up to date
+#   -l, --list        list modules and their package dependencies
+#       --version     print the engine's version
+#       --deps        print the apt packages the modules need, one line
+#                     (sudo apt install -y $(./install --deps))
+#   -h, --help        show this help
+set -euo pipefail
+# Command substitutions keep errexit: without this, bash turns set -e off
+# inside $( ), and a multi-step function there would carry on after a failure.
+shopt -s inherit_errexit
+
+DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+export DOTFILES
+# shellcheck source=lib/log.sh
+source "$DOTFILES/lib/log.sh"
+# shellcheck source=lib/validate.sh
+source "$DOTFILES/lib/validate.sh"
+# shellcheck source=lib/fs.sh
+source "$DOTFILES/lib/fs.sh"
+# shellcheck source=lib/env.sh
+source "$DOTFILES/lib/env.sh"
+# shellcheck source=lib/profile.sh
+source "$DOTFILES/lib/profile.sh"
+# shellcheck source=lib/render.sh
+source "$DOTFILES/lib/render.sh"
+# shellcheck source=lib/modules.sh
+source "$DOTFILES/lib/modules.sh"
+# shellcheck source=lib/version.sh
+source "$DOTFILES/lib/version.sh"
+
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+
+list_modules() {
+  local m
+  for m in "${DEFAULT_MODULES[@]}"; do
+    (
+      # shellcheck source=/dev/null
+      source "$DOTFILES/$m/module.sh"
+      printf '%-12s %s\n%-12s deps: %s\n' "$m" "$MODULE_DESC" "" "${MODULE_DEPS[*]:-none}"
+    )
+  done
+}
+
+# deps_of <module...> — the union of their MODULE_DEPS, sorted, on one line.
+deps_of() {
+  local m
+  for m; do
+    [[ -f $DOTFILES/$m/module.sh ]] || die "unknown module: $m (see --list)"
+    (
+      # shellcheck source=/dev/null
+      source "$DOTFILES/$m/module.sh"
+      printf '%s\n' "${MODULE_DEPS[@]}"
+    )
+  done | sort -u | paste -sd' '
+}
+
+DOTFILES_MODE=apply
+NO_SYSTEMD=${NO_SYSTEMD:-0} # also from the environment (containers, the doctor)
+mods=()
+while (($#)); do
+  case $1 in
+    -n | --dry-run) DOTFILES_MODE=dry-run ;;
+    --check) DOTFILES_MODE=check ;;
+    --no-systemd) NO_SYSTEMD=1 ;;
+    -v | --verbose) DOTFILES_VERBOSE=1 ;;
+    -l | --list)
+      list_modules
+      exit 0
+      ;;
+    --deps) want_deps=1 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --version)
+      dotfiles_version
+      exit 0
+      ;;
+    -*) die "unknown option: $1 (see --help)" ;;
+    *) mods+=("$1") ;;
+  esac
+  shift
+done
+((${#mods[@]})) || mods=("${DEFAULT_MODULES[@]}")
+check_modules "${mods[@]}"
+if [[ -n ${want_deps:-} ]]; then
+  deps_of "${mods[@]}"
+  exit 0
+fi
+
+[[ $HOME == /* && -d $HOME ]] || die "HOME is not a directory: $HOME"
+((EUID != 0)) || [[ -n ${DOTFILES_ALLOW_ROOT:-} ]] || die "refusing to run as root"
+
+# Scratch space for this run: every mktemp in modules and lib lands here, and
+# it is removed on exit — also when a module dies halfway.
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-install.XXXXXX")
+trap 'rm -rf "$run_tmp"' EXIT
+export TMPDIR=$run_tmp
+DOTFILES_RUN_LOG=$run_tmp/run.log
+: >"$DOTFILES_RUN_LOG"
+# One backup dir per run, unique even for two runs in the same second (they
+# used to share it, and the second wrote through the first's symlink copies).
+DOTFILES_BACKUP_DIR=$HOME/.local/state/dotfiles/backup/$(date +%Y%m%d-%H%M%S)-$$
+export DOTFILES_MODE NO_SYSTEMD DOTFILES_RUN_LOG DOTFILES_BACKUP_DIR DOTFILES_VERBOSE
+if [[ $DOTFILES_MODE == apply ]]; then dotfiles_lock exclusive; else dotfiles_lock shared; fi
+
+local_env_report_unknown
+for m in "${mods[@]}"; do
+  log_step "$m"
+  # One subshell per module: module functions cannot leak into each other.
+  # NOTE: never call this in a conditional context (if/||/&&) — bash would
+  # then disable errexit inside the module and failures would go unnoticed.
+  (
+    err_trap_enable
+    load_local_env
+    # shellcheck source=/dev/null
+    source "$DOTFILES/$m/module.sh"
+    module_install
+  )
+done
+
+# doctor --json collects the drift items (ADR 0028).
+[[ -z ${DOCTOR_DRIFT:-} ]] || grep '^changed' "$DOTFILES_RUN_LOG" >>"$DOCTOR_DRIFT" || true
+changed=$(grep -c '^changed' "$DOTFILES_RUN_LOG" || true)
+total=$(wc -l <"$DOTFILES_RUN_LOG")
+case $DOTFILES_MODE in
+  apply)
+    log_step "done: $changed changed, $((total - changed)) up to date"
+    if [[ -d $DOTFILES_BACKUP_DIR ]]; then
+      prune_backups
+      log_info "backups: $(tildify "$DOTFILES_BACKUP_DIR") (undo: ./restore $(basename "$DOTFILES_BACKUP_DIR"))"
+    fi
+    ;;
+  dry-run) log_step "dry run: $changed would change, $((total - changed)) up to date" ;;
+  check)
+    if [[ $changed != 0 ]]; then
+      log_warn "drift: $changed item(s) differ from the repo — run ./install"
+      exit 1
+    fi
+    log_step "check: no drift ($total items)"
+    ;;
+  *) die "unknown mode: $DOTFILES_MODE" ;;
+esac

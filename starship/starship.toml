@@ -1,0 +1,237 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+
+# ~/.config/starship.toml — starship module. Design: docs/adr/0016.
+#
+#   ~/W/personal/shared/dotfiles on main +1 !2 ↑1 as personal node v22.12.0      took 4s  14:05
+#   ❯
+#
+# - Renders in ANY font: standard Unicode and words, no Nerd Font glyphs
+#   (tests/starship.test.sh rejects private-use code points).
+# - Follows the terminal's theme: a semantic palette over the 16 ANSI colours,
+#   so the same file works on dark and light backgrounds.
+# - Explicit module list (no $all): fast, and stable across starship upgrades.
+# - "as <identity>" comes from `dotfiles.identity`, set per directory by the
+#   identity module; a repository without a git email shows "no identity".
+
+add_newline = true
+command_timeout = 500   # ms; a slow version probe is dropped, the prompt never hangs
+scan_timeout = 30       # ms; cap on scanning a directory to detect its project type
+palette = 'dotfiles'
+continuation_prompt = '[· ](muted)'
+
+format = """
+$username\
+$hostname\
+$container\
+$directory\
+$git_branch\
+$git_commit\
+$git_state\
+$git_status\
+${custom.identity}\
+${custom.identity_missing}\
+$direnv\
+$nodejs\
+$python\
+$golang\
+$java\
+$docker_context\
+$kubernetes\
+$fill\
+$cmd_duration\
+$status\
+$jobs\
+$time\
+$line_break\
+$character"""
+
+# Semantic roles → ANSI colours; the terminal theme decides the actual shade.
+[palettes.dotfiles]
+muted = 'bright-black'   # connectors, time, secondary information
+path = 'cyan'
+vcs = 'purple'
+identity = 'blue'
+runtime = 'green'
+ok = 'green'
+warn = 'yellow'
+error = 'red'
+
+# ---- Where am I ----------------------------------------------------------------
+
+[username] # only over SSH or as root
+format = '[$user]($style)@'
+style_user = 'bold warn'
+style_root = 'bold error'
+
+[hostname]
+ssh_only = true
+ssh_symbol = ''
+format = '[$hostname]($style) '
+style = 'bold warn'
+
+[container] # toolbox, distrobox, docker
+format = '[\[$name\]]($style) '
+style = 'bold warn'
+
+[directory]
+truncation_length = 4
+truncate_to_repo = false
+fish_style_pwd_dir_length = 1   # ~/Workspace/personal/x → ~/W/p/x: context without the length
+read_only = ' (read-only)'
+read_only_style = 'error'
+style = 'bold path'
+format = '[$path]($style)[$read_only]($read_only_style) '
+
+# ---- Git -------------------------------------------------------------------------
+
+[git_branch]
+format = '[on](muted) [$branch]($style) '
+style = 'bold vcs'
+truncation_length = 40
+truncation_symbol = '…'
+only_attached = true   # a detached HEAD is shown by git_commit
+
+[git_commit]
+only_detached = true
+tag_disabled = false
+tag_symbol = ' tag '
+format = '[at](muted) [$hash$tag]($style) '
+style = 'bold vcs'
+
+[git_state] # rebase, merge, cherry-pick, bisect — with progress
+format = '[\($state( $progress_current/$progress_total)\)]($style) '
+style = 'bold warn'
+
+# = conflicted  + staged  ! modified  ? untracked  - deleted  » renamed  * stashed  ↑↓ ahead/behind
+[git_status]
+format = '([$all_status$ahead_behind]($style))'
+style = 'warn'
+conflicted = '[=${count} ](bold error)'
+staged = '[+${count} ](ok)'
+modified = '!${count} '
+untracked = '?${count} '
+deleted = '-${count} '
+renamed = '»${count} '
+stashed = '*${count} '
+ahead = '↑${count} '
+behind = '↓${count} '
+diverged = '↑${ahead_count}↓${behind_count} '
+up_to_date = ''
+
+# The identity a commit here will carry (identity module, docs/ssh-git.md).
+[custom.identity]
+description = 'Git identity of the repository (dotfiles.identity)'
+command = 'git config --get dotfiles.identity'
+require_repo = true
+when = true
+shell = ['sh']
+format = '([as](muted) [$output]($style) )'
+style = 'bold identity'
+
+# No user.email resolves here: a commit would be refused (user.useConfigOnly).
+[custom.identity_missing]
+description = 'Warn when the repository has no git identity'
+command = ''
+require_repo = true
+when = '! git config --get user.email >/dev/null'
+shell = ['sh']
+format = '[no identity]($style) '
+style = 'bold error'
+
+[direnv] # only where an .envrc exists; says when it still needs `direnv allow`
+disabled = false
+format = '[direnv( $allowed)]($style) '
+style = 'muted'
+allowed_msg = ''
+not_allowed_msg = 'not allowed'
+denied_msg = 'denied'
+
+# ---- Runtimes: only inside a project that declares one ------------------------------
+
+[nodejs]
+format = '[node $version]($style) '
+style = 'runtime'
+not_capable_style = 'bold error'   # version does not satisfy package.json "engines"
+detect_files = ['package.json', '.nvmrc', '.node-version']
+detect_extensions = []
+detect_folders = []
+
+[python]
+format = '[py $version( \($virtualenv\))]($style) '
+style = 'runtime'
+python_binary = ['python3']   # Ubuntu has no `python`
+detect_extensions = []
+
+[golang]
+format = '[go $version]($style) '
+style = 'runtime'
+detect_extensions = []
+
+[java]
+format = '[java $version]($style) '
+style = 'runtime'
+detect_extensions = []
+
+[docker_context] # only with a Dockerfile/compose file and a non-default context
+format = '[docker $context]($style) '
+style = 'runtime'
+only_with_files = true
+
+[kubernetes] # only in deployment directories; production contexts in red
+disabled = false
+format = '[k8s $context( \($namespace\))]($style) '
+style = 'runtime'
+detect_files = ['Chart.yaml', 'kustomization.yaml', 'skaffold.yaml', 'Tiltfile', 'helmfile.yaml']
+detect_folders = ['k8s', 'charts', 'manifests', 'deploy']
+detect_extensions = []
+
+[[kubernetes.contexts]]
+context_pattern = '.*(prod|production|prd).*'
+style = 'bold error'
+
+[[kubernetes.contexts]]
+context_pattern = 'k3d-(?P<cluster>.+)'
+context_alias = 'k3d:$cluster'
+
+[[kubernetes.contexts]]
+context_pattern = 'kind-(?P<cluster>.+)'
+context_alias = 'kind:$cluster'
+
+# ---- Right edge of line 1: what the last command did ------------------------------
+
+[fill]
+symbol = ' '
+
+[cmd_duration]
+min_time = 2_000
+format = '[took $duration]($style)  '
+style = 'warn'
+
+[status]
+disabled = false
+recognize_signal_code = true
+map_symbol = false
+format = '[exit $status( $signal_name)]($style)  '
+style = 'bold error'
+
+[jobs]
+number_threshold = 1
+symbol = ''
+format = '[jobs $number]($style)  '
+style = 'bold path'
+
+[time]
+disabled = false
+time_format = '%H:%M'
+format = '[$time]($style)'
+style = 'muted'
+
+# ---- Line 2 ------------------------------------------------------------------------
+
+[line_break]
+disabled = false
+
+[character]
+success_symbol = '[❯](bold ok)'
+error_symbol = '[❯](bold error)'
+vimcmd_symbol = '[❮](bold ok)'

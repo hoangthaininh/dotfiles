@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# restore — put back what an ./install run replaced.
+#
+# Usage: ./restore --list            backup runs, newest last, with their files
+#        ./restore [-n] <run>        restore every file of <run> (a name from --list)
+#   -n, --dry-run   show what would change; change nothing
+#
+# What is there now is backed up first (as a new run), so a restore can itself
+# be undone. Restored files usually differ from the repo: ./doctor then reports
+# drift until the next ./install.
+set -euo pipefail
+# Command substitutions keep errexit: without this, bash turns set -e off
+# inside $( ), and a multi-step function there would carry on after a failure.
+shopt -s inherit_errexit
+
+DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+export DOTFILES
+# shellcheck source=lib/log.sh
+source "$DOTFILES/lib/log.sh"
+# shellcheck source=lib/validate.sh
+source "$DOTFILES/lib/validate.sh"
+# shellcheck source=lib/fs.sh
+source "$DOTFILES/lib/fs.sh"
+
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+
+[[ $HOME == /* && -d $HOME ]] || die "HOME is not a directory: $HOME"
+ROOT=$HOME/.local/state/dotfiles/backup
+DOTFILES_MODE=apply run=
+while (($#)); do
+  case $1 in
+    -n | --dry-run) DOTFILES_MODE=dry-run ;;
+    -l | --list)
+      [[ -d $ROOT ]] || {
+        echo "no backups in $(tildify "$ROOT")"
+        exit 0
+      }
+      for d in "$ROOT"/*/; do
+        [[ -d $d ]] || continue
+        printf '%s  (%s files)\n' "$(basename "$d")" "$(find "$d" \( -type f -o -type l \) | wc -l)"
+        find "$d" \( -type f -o -type l \) -printf '    ~/%P\n' | sort
+      done
+      exit 0
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) die "unknown option: $1 (see --help)" ;;
+    *)
+      [[ -z $run ]] || die "one run at a time (see --help)"
+      run=$1
+      ;;
+  esac
+  shift
+done
+[[ -n $run ]] || die "which run? ./restore --list"
+[[ $run =~ ^[0-9]{8}-[0-9]{6}(-[0-9]+)?$ && -d $ROOT/$run ]] || die "no backup run '$run' (see ./restore --list)"
+
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-restore.XXXXXX")
+trap 'rm -rf "$run_tmp"' EXIT
+export TMPDIR=$run_tmp
+DOTFILES_RUN_LOG=$run_tmp/run.log
+: >"$DOTFILES_RUN_LOG"
+DOTFILES_BACKUP_DIR=$ROOT/$(date +%Y%m%d-%H%M%S)-$$
+export DOTFILES_MODE DOTFILES_RUN_LOG DOTFILES_BACKUP_DIR
+if [[ $DOTFILES_MODE == apply ]]; then dotfiles_lock exclusive; else dotfiles_lock shared; fi
+err_trap_enable
+
+log_step "restore $run"
+while IFS= read -r -d '' item; do
+  restore_item "$item" "$HOME/${item#"$ROOT/$run"/}"
+done < <(find "$ROOT/$run" \( -type f -o -type l \) -print0 | sort -z)
+
+changed=$(grep -c '^changed' "$DOTFILES_RUN_LOG" || true)
+if [[ $DOTFILES_MODE == apply ]]; then
+  log_step "restored: $changed changed"
+  [[ ! -d $DOTFILES_BACKUP_DIR ]] || log_info "replaced files: $(tildify "$DOTFILES_BACKUP_DIR") (undo: ./restore $(basename "$DOTFILES_BACKUP_DIR"))"
+else
+  log_step "dry run: $changed would change"
+fi

@@ -1,0 +1,13 @@
+# dotfiles (healthcheck module) — edit healthcheck/ in the repo.
+[Unit]
+Description=dotfiles doctor: first Monday of every month
+
+[Timer]
+# 10:00 local time on the first Monday: a working morning, network up.
+OnCalendar=Mon *-*-01..07 10:00
+# Missed because the machine was off? Run at the next login instead.
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

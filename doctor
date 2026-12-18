@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# doctor — verify this machine against the repo.
+#
+#   1. Drift:      ./install --check (is everything deployed exactly as the repo says?)
+#   2. Invariants: each module's module_doctor (does the deployed setup behave correctly?)
+#
+# Usage: ./doctor [--sign] [--online] [--no-systemd] [--json] [--version] [module...]
+#   --sign        also make and verify a signed test commit per identity
+#   --online      also authenticate against the forges and reach remote hosts
+#   --no-systemd  skip systemd --user checks (tests, CI, containers)
+#   --json        one JSON report on stdout (the human report goes to stderr)
+#   --version     print the engine's version
+# Exit status: 0 nothing failed (warnings allowed), 1 a check failed or drift.
+set -uo pipefail
+
+DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+export DOTFILES
+# shellcheck source=lib/log.sh
+source "$DOTFILES/lib/log.sh"
+# shellcheck source=lib/validate.sh
+source "$DOTFILES/lib/validate.sh"
+# shellcheck source=lib/modules.sh
+source "$DOTFILES/lib/modules.sh"
+# shellcheck source=lib/json.sh
+source "$DOTFILES/lib/json.sh"
+# shellcheck source=lib/version.sh
+source "$DOTFILES/lib/version.sh"
+
+doctor_args=() install_args=() mods=() json=0
+for a; do
+  case $a in
+    --json) json=1 ;;
+    --version)
+      dotfiles_version
+      exit 0
+      ;;
+    --sign | --online) doctor_args+=("$a") ;;
+    --no-systemd)
+      install_args+=("$a")
+      export NO_SYSTEMD=1 # module doctors skip systemd --user state too
+      ;;
+    -h | --help)
+      awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
+      exit 0
+      ;;
+    -*) die "unknown option: $a" ;;
+    *) mods+=("$a") ;;
+  esac
+done
+
+((${#mods[@]})) || mods=("${DEFAULT_MODULES[@]}")
+check_modules "${mods[@]}"
+
+NO_SYSTEMD=${NO_SYSTEMD:-0}
+export NO_SYSTEMD # install --check and the module doctors both honour it
+# Scratch space for this run, removed on exit even if a check dies halfway.
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-doctor.XXXXXX")
+trap 'rm -rf "$run_tmp"' EXIT
+export TMPDIR=$run_tmp
+if ((json)); then
+  # The report is the only thing on stdout; everything human goes to stderr.
+  exec 3>&1 1>&2
+  export DOCTOR_JSONL=$run_tmp/checks.jsonl DOCTOR_DRIFT=$run_tmp/drift.tsv
+  : >"$DOCTOR_JSONL"
+  : >"$DOCTOR_DRIFT"
+fi
+rc=0
+log_step "drift"
+"$DOTFILES/install" --check "${install_args[@]}" "${mods[@]}" || rc=1
+
+# module_doctor is optional; modules whose invariants span others (ssh + git
+# are verified together by identity) simply do not define it.
+for m in "${mods[@]}"; do
+  (
+    # shellcheck source=/dev/null
+    source "$DOTFILES/$m/module.sh"
+    declare -F module_doctor >/dev/null || exit 0
+    export DOCTOR_MODULE=$m
+    log_step "invariants: $m"
+    module_doctor "${doctor_args[@]}"
+  ) || rc=1
+done
+
+# --online: is there a newer release than the one running? (like `claude doctor`)
+if [[ " ${doctor_args[*]:-} " == *" --online "* ]]; then
+  current=$(dotfiles_version) current=${current%%-*}
+  latest=$(git -C "$DOTFILES" ls-remote --tags --refs origin 'v[0-9]*' 2>/dev/null | sed 's|.*refs/tags/||' \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+  if [[ -n $latest && $current == v* ]] && semver_gt "$latest" "$current"; then
+    log_warn "update available: $latest (this is $current) — git pull --ff-only && ./install; see CHANGELOG.md"
+  elif [[ -n $latest ]]; then
+    log_info "engine $current is the latest release"
+  fi
+fi
+
+if ((rc == 0)); then log_step "doctor: all good"; else log_step "doctor: FAILED"; fi
+
+# json_report — the machine-readable report (schema 1, docs/healthcheck.md).
+json_report() {
+  local n_fail n_warn n_pass n_drift commit dirty=false sep line kind item
+  n_fail=$(grep -c '"status":"fail"' "$DOCTOR_JSONL" || true)
+  n_warn=$(grep -c '"status":"warn"' "$DOCTOR_JSONL" || true)
+  n_pass=$(grep -c '"status":"pass"' "$DOCTOR_JSONL" || true)
+  n_drift=$(wc -l <"$DOCTOR_DRIFT")
+  commit=$(git -C "$DOTFILES" rev-parse HEAD 2>/dev/null) || commit=
+  [[ -z $(git -C "$DOTFILES" status --porcelain 2>/dev/null) ]] || dirty=true
+  printf '{"schema":1,"tool":"dotfiles-doctor","time":%s,"host":%s,' "$(json_str "$(date -Is)")" "$(json_str "$(uname -n)")"
+  printf '"version":%s,' "$(json_str "$(dotfiles_version)")"
+  printf '"repo":{"path":%s,"commit":%s,"dirty":%s},' "$(json_str "$DOTFILES")" "$(if [[ -n $commit ]]; then json_str "$commit"; else printf null; fi)" "$dirty"
+  printf '"ok":%s,"exit":%d,' "$(if ((rc == 0)); then echo true; else echo false; fi)" "$rc"
+  printf '"summary":{"fail":%d,"warn":%d,"pass":%d,"drift":%d},' "$n_fail" "$n_warn" "$n_pass" "$n_drift"
+  printf '"drift":['
+  sep=
+  while IFS=$'\t' read -r _ kind item; do
+    printf '%s{"kind":%s,"item":%s}' "$sep" "$(json_str "$kind")" "$(json_str "$item")"
+    sep=,
+  done <"$DOCTOR_DRIFT"
+  printf '],"checks":['
+  sep=
+  while IFS= read -r line; do
+    printf '%s%s' "$sep" "$line"
+    sep=,
+  done <"$DOCTOR_JSONL"
+  printf ']}\n'
+}
+((json)) && json_report >&3
+exit "$rc"

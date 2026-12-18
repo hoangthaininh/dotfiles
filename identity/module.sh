@@ -1,0 +1,324 @@
+# shellcheck shell=bash
+# Module: identity — one registry entry per identity generates, consistently:
+#   ~/.ssh/config.d/10-forges.conf             every forge: pinned host keys only
+#   ~/.ssh/config.d/20-identity-<id>.conf      ssh route (tag -> key)
+#   ~/.config/git/identity/<id>.gitconfig      email, signing key, sshCommand, URL rewrites, extras
+#   ~/.config/git/identities.gitconfig         includeIf gitdir:<dir>/ -> identity file
+#   ~/.config/git/allowed_signers              email <-> public key
+#   ~/.config/dotfiles/identities.tsv          directory -> identity -> GitHub login (tools outside git)
+#   ~/.local/bin/gh                            -> bin/gh-identity while gh is installed (ADR 0018)
+# Invariant: the key that pushes == the key that signs == the key on record
+# for that email. See docs/ssh-git.md and docs/adr/0002, 0003, 0004, 0013.
+
+# shellcheck disable=SC2034  # read by ./install --list
+MODULE_DESC="Per-directory identities: email, SSH key route, signing key, allowed signers"
+# shellcheck disable=SC2034  # read by ./install --list
+MODULE_DEPS=(git openssh-client gh) # gh: optional, see bin/gh-identity
+
+# id -> registry file, from every profile layer (lib/profile.sh, ADR 0026);
+# filled by _identity_load. PINNED_SRC: the merged pinned host keys.
+declare -A IDENTITY_FILE=()
+PINNED_SRC=
+
+_identity_load() {
+  local f
+  local -a files
+  profile_list files 'identity/*.conf'
+  for f in "${files[@]}"; do IDENTITY_FILE[$(basename "$f" .conf)]=$f; done
+  PINNED_SRC=$(mktemp)
+  profile_pinned >"$PINNED_SRC"
+}
+
+# Keys a registry file may NOT set outside [identity]: they carry the invariant.
+IDENTITY_RESERVED_RE='^(dotfiles\..*|user\.(name|email|signingkey)|core\.sshcommand|credential\..*|include\..*|includeif\..*|url\..*|gpg\..*)$'
+
+_reg() { git config -f "$1" --get "identity.$2" 2>/dev/null || true; }
+_reg_all() { git config -f "$1" --get-all "identity.$2" 2>/dev/null || true; }
+_email_var() { printf 'EMAIL_%s' "$(tr 'a-z-' 'A-Z_' <<<"$1")"; }
+_expand() { printf '%s' "${1/#\~/$HOME}"; }
+
+_identity_ids() {
+  ((${#IDENTITY_FILE[@]})) || return 0
+  printf '%s\n' "${!IDENTITY_FILE[@]}" | sort
+}
+
+# Extra git settings: every key outside [identity], as "key<TAB>value" lines.
+# (A bare boolean key such as "[core] bare" is listed without "=": it means true.)
+_identity_extras() {
+  git config -f "$1" --list 2>/dev/null | awk '{
+    i = index($0, "=")
+    if (i == 0) { k = $0; v = "true" } else { k = substr($0, 1, i - 1); v = substr($0, i + 1) }
+    if (k !~ /^identity\./) print k "\t" v
+  }'
+}
+
+# Reject a registry that would break an invariant — before writing anything.
+_identity_validate() {
+  local id f k tag dir key forge defaults=0 tags=" " dirs=$'\n' extra_key
+  for id; do
+    f=${IDENTITY_FILE[$id]}
+    valid_slug "$id" || die "identity '$id': file name must match [a-z0-9-]"
+    git config -f "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
+    for k in dir name key forge; do
+      [[ -n $(_reg "$f" "$k") ]] || die "identity '$id': identity.$k is required"
+    done
+    for k in name key tag github; do
+      # Count values, not lines: a value may itself contain a newline.
+      (($(git config -f "$f" -z --get-all "identity.$k" 2>/dev/null | tr -cd '\0' | wc -c) <= 1)) || die "identity '$id': identity.$k may appear only once"
+    done
+    k=$(_reg "$f" github)
+    if [[ -n $k ]]; then
+      valid_github_login "$k" || die "identity '$id': github '$k' is not a valid GitHub login"
+      _reg_all "$f" forge | grep -qx github.com || die "identity '$id': github is set but github.com is not one of its forges"
+    fi
+    while IFS= read -r dir; do
+      # shellcheck disable=SC2088  # matching a literal "~/" prefix on purpose
+      [[ $dir == '~/'* || $dir == /* ]] || die "identity '$id': dir '$dir' must start with ~/ or /"
+      no_dot_components "$dir" || die "identity '$id': dir '$dir' must not contain . or .. components"
+      # It is spliced into [includeIf "gitdir:<dir>/"] and identities.tsv.
+      safe_path_chars "$dir" || die "identity '$id': dir '$dir' must not contain quotes, backslashes or control characters"
+      dir=$(_expand "${dir%/}")
+      [[ $dirs != *$'\n'"$dir"$'\n'* ]] || die "identity '$id': dir '$dir' is already claimed by another identity"
+      dirs+="$dir"$'\n'
+    done < <(_reg_all "$f" dir)
+    k=$(_reg "$f" name)
+    no_control_chars "$k" || die "identity '$id': name must not contain control characters (newline, tab, …)"
+    key=$(_reg "$f" key)
+    valid_key_name "$key" || die "identity '$id': key '$key' must be a file name in ~/.ssh (letters, digits, . _ -), not a path"
+    while IFS= read -r k; do
+      valid_org "$k" || die "identity '$id': org '$k' is not a valid organisation or group name"
+    done < <(_reg_all "$f" org)
+    case $key in
+      id_rsa | id_ecdsa | id_ecdsa_sk | id_ed25519 | id_ed25519_sk)
+        die "identity '$id': key '$key' is an OpenSSH default name — ssh would offer it as a fallback (ADR 0003)"
+        ;;
+      *) ;;
+    esac
+    while IFS= read -r forge; do
+      valid_hostname "$forge" || die "identity '$id': invalid forge host '$forge'"
+      ssh-keygen -F "$forge" -f "$PINNED_SRC" >/dev/null 2>&1 \
+        || die "identity '$id': forge '$forge' has no pinned host key in ssh/known_hosts.pinned or a profile's (docs/ssh-git.md: Pin a forge)"
+    done < <(_reg_all "$f" forge)
+    while IFS=$'\t' read -r extra_key _; do
+      [[ -z $extra_key || ! $extra_key =~ $IDENTITY_RESERVED_RE ]] \
+        || die "identity '$id': '$extra_key' is managed by the registry and cannot be overridden"
+    done < <(_identity_extras "$f")
+    tag=$(_reg "$f" tag)
+    if [[ -z $tag ]]; then
+      defaults=$((defaults + 1))
+    else
+      valid_slug "$tag" || die "identity '$id': tag must match [a-z0-9-]"
+      [[ $tags != *" $tag "* ]] || die "identity '$id': tag '$tag' is already used"
+      tags+="$tag "
+    fi
+  done
+  ((defaults <= 1)) || die "more than one identity without a tag; at most one may be the default"
+}
+
+# _identity_generate <id> <outdir> — write <id>.gitconfig and <id>.ssh.conf,
+# append "<depth>\t<dir>\t<id>" rows to includes.tsv and a line to allowed_signers.
+_identity_generate() {
+  local id=$1 out=$2 f=${IDENTITY_FILE[$1]} src
+  src=$(profile_rel "${IDENTITY_FILE[$1]}")
+  local dir name key tag github var email forge org pub forges_csv extra_key extra_val
+  local -a forges orgs
+  name=$(_reg "$f" name)
+  key=$(_reg "$f" key)
+  tag=$(_reg "$f" tag)
+  github=$(_reg "$f" github)
+  mapfile -t forges < <(_reg_all "$f" forge)
+  mapfile -t orgs < <(_reg_all "$f" org)
+  forges_csv=$(
+    IFS=,
+    printf '%s' "${forges[*]}"
+  )
+  var=$(_email_var "$id")
+  require_var "$var"
+  email=${!var}
+
+  # A newline in a value (it may come from the environment, which wins over
+  # local.env) would inject config lines, e.g. a [core] sshCommand.
+  valid_email "$email" || die "$var='$email' is not an e-mail address (identity '$id')"
+
+  # -- git identity file --
+  # Values are written by git itself: it quotes and escapes them (a '#' or '"'
+  # written raw would cut the value short, or make every git command fail).
+  # Sections are new each time, so the comments stay where they are printed.
+  local g=$out/$id.gitconfig
+  generated_header "$src" >"$g"
+  git config -f "$g" user.name "$name"
+  git config -f "$g" user.email "$email"
+  # shellcheck disable=SC2088  # git expands this "~/" itself
+  git config -f "$g" user.signingkey "~/.ssh/$key.pub"
+  # Which identity a repository resolves to, for tools (the prompt) and the doctor.
+  git config -f "$g" dotfiles.identity "$id"
+  # The GitHub account gh uses in these directories (bin/gh-identity, ADR 0018).
+  [[ -z $github ]] || git config -f "$g" dotfiles.github "$github"
+  if [[ -n $tag ]]; then
+    printf '# Every git ssh operation in this identity'\''s directories carries tag "%s" -> ssh picks %s.\n' "$tag" "$key" >>"$g"
+    git config -f "$g" core.sshCommand "ssh -P $tag"
+    printf '# Never let a global credential helper authenticate HTTPS as another identity.\n' >>"$g"
+    git config -f "$g" credential.helper ""
+  else
+    printf '# Default identity: explicitly NO tag, so that a directory nested inside a\n' >>"$g"
+    printf '# tagged identity'\''s directory does not inherit that tag (and its key).\n' >>"$g"
+    git config -f "$g" core.sshCommand ssh
+  fi
+  for forge in "${forges[@]}"; do
+    # The organisation's HTTPS URLs become SSH; the key still comes from the
+    # directory (core.sshCommand tag), never from the URL (ADR 0023).
+    for org in "${orgs[@]}"; do
+      git config -f "$g" "url.git@$forge:$org/.insteadOf" "https://$forge/$org/"
+    done
+    git config -f "$g" "url.git@$forge:.pushInsteadOf" "https://$forge/"
+  done
+  # Extras: any section other than [identity] in the registry file, verbatim,
+  # in their own block (not merged into the sections above).
+  if [[ -n $(_identity_extras "$f") ]]; then
+    printf '# Extra settings from the registry entry:\n' >>"$g"
+    while IFS=$'\t' read -r extra_key extra_val; do
+      git config -f "$out/$id.extra" --add "$extra_key" "$extra_val"
+    done < <(_identity_extras "$f")
+    cat "$out/$id.extra" >>"$g"
+  fi
+
+  # -- ssh route (absolute paths: ssh expands ~ from passwd, not $HOME) --
+  {
+    generated_header "$src"
+    if [[ -n $tag ]]; then
+      # No "<forge>-<tag>" alias: an alias would let a URL choose the key and
+      # would escape the forge's pinned host keys (ADR 0023).
+      printf 'Match host %s tagged %s\n' "$forges_csv" "$tag"
+    else
+      printf '# Default identity: only for the real forge name and only without any tag.\n'
+      printf 'Match host %s originalhost %s !tagged *\n' "$forges_csv" "$forges_csv"
+    fi
+    printf '    User git\n    IdentityFile %s/.ssh/%s\n' "$HOME" "$key"
+  } >"$out/$id.ssh.conf"
+
+  # -- includeIf rows; sorted by depth later so the most specific dir wins --
+  while IFS= read -r dir; do
+    dir=${dir%/}
+    printf '%s\t%s\t%s\n' "$(tr -cd / <<<"$(_expand "$dir")" | wc -c)" "$dir" "$id" >>"$out/includes.tsv"
+  done < <(_reg_all "$f" dir)
+
+  printf '%s\n' "${forges[@]}" >>"$out/forges"
+
+  # -- allowed signers --
+  pub=$HOME/.ssh/$key.pub
+  if [[ -r $pub ]]; then
+    printf '%s namespaces="git" %s\n' "$email" "$(cut -d' ' -f1,2 "$pub")" >>"$out/allowed_signers"
+  else
+    log_warn "identity '$id': $(tildify "$pub") missing — create it, then re-run ./install:"
+    log_warn "  ssh-keygen -t ed25519 -a 100 -C \"\$$var\" -f ~/.ssh/$key"
+  fi
+}
+
+module_install() {
+  local id out dir f depth forges_csv history=$HOME/.config/git/allowed_signers.history
+  local -a ids
+  _identity_load
+  mapfile -t ids < <(_identity_ids)
+  ((${#ids[@]})) || die "no identities in the profile (identity/*.conf in: $(profile_dirs | tr '\n' ' '))"
+  _identity_validate "${ids[@]}"
+
+  out=$(mktemp -d)
+  # shellcheck disable=SC2064  # expand now: $out is local
+  trap "rm -rf '$out'" EXIT
+  : >"$out/includes.tsv"
+  : >"$out/forges"
+  generated_header "the profile's identity/*.conf + $(tildify "$history")" >"$out/allowed_signers"
+  for id in "${ids[@]}"; do _identity_generate "$id" "$out"; done
+  # Rotated/retired keys (with valid-before=...) keep old signatures verifiable.
+  [[ -f $history ]] && cat "$history" >>"$out/allowed_signers"
+
+  # includeIf, shallowest first: git applies later includes over earlier ones,
+  # so the MOST SPECIFIC directory wins — never the registry file name order.
+  {
+    generated_header "the profile's identity/*.conf"
+    printf '# Ordered by directory depth: a nested directory overrides its parent.\n'
+    sort -t$'\t' -k1,1n -k2,2 "$out/includes.tsv" | while IFS=$'\t' read -r depth dir id; do
+      printf '[includeIf "gitdir:%s/"]\n\tpath = ~/.config/git/identity/%s.gitconfig\n' "$dir" "$id"
+    done
+  } >"$out/identities.gitconfig"
+
+  # The same directory → identity mapping for tools that run OUTSIDE a git
+  # repository (bin/gh-identity before a clone). Most specific directory last.
+  {
+    generated_header "the profile's identity/*.conf"
+    printf '# directory<TAB>identity<TAB>GitHub login (empty: none) — for tools outside git (ADR 0018)\n'
+    sort -t$'\t' -k1,1n -k2,2 "$out/includes.tsv" | while IFS=$'\t' read -r depth dir id; do
+      printf '%s\t%s\t%s\n' "$(_expand "${dir%/}")" "$id" "$(_reg "${IDENTITY_FILE[$id]}" github)"
+    done
+  } >"$out/identities.tsv"
+
+  # Every forge any identity uses: host keys come ONLY from the pinned file (ADR 0007).
+  forges_csv=$(sort -u "$out/forges" | paste -sd,)
+  {
+    generated_header "the profile's identity/*.conf (forge list) + pinned host keys"
+    printf 'Match host %s\n' "$forges_csv"
+    printf '    StrictHostKeyChecking yes\n'
+    printf '    UserKnownHostsFile %s/.ssh/known_hosts.pinned\n' "$HOME"
+    printf '    UpdateHostKeys no\n'
+  } >"$out/forges.ssh.conf"
+
+  ensure_dir "$HOME/.ssh/config.d" 700
+  ensure_dir "$HOME/.config/git/identity"
+  put_file "$out/forges.ssh.conf" "$HOME/.ssh/config.d/10-forges.conf" 600
+  put_file "$out/identities.gitconfig" "$HOME/.config/git/identities.gitconfig" 644
+  put_file "$out/allowed_signers" "$HOME/.config/git/allowed_signers" 644
+  put_file "$out/identities.tsv" "$HOME/.config/dotfiles/identities.tsv" 644
+  for id in "${ids[@]}"; do
+    put_file "$out/$id.gitconfig" "$HOME/.config/git/identity/$id.gitconfig" 644
+    put_file "$out/$id.ssh.conf" "$HOME/.ssh/config.d/20-identity-$id.conf" 600
+  done
+  cut -f2 "$out/includes.tsv" | while IFS= read -r dir; do ensure_dir "$(_expand "$dir")"; done
+
+  # Offboarding: generated files whose registry entry is gone are removed.
+  for f in "$HOME"/.config/git/identity/*.gitconfig "$HOME"/.ssh/config.d/20-identity-*.conf; do
+    [[ -e $f ]] || continue
+    id=$(basename "$f")
+    id=${id#20-identity-}
+    id=${id%.gitconfig}
+    id=${id%.conf}
+    [[ -n ${IDENTITY_FILE[$id]:-} ]] || remove_file "$f"
+  done
+
+  link "$DOTFILES/bin/git-ssh-doctor" "$HOME/.local/bin/git-ssh-doctor"
+  _identity_gh_wrapper
+}
+
+# The real gh: the first `gh` on PATH that is not the wrapper.
+_identity_real_gh() {
+  local d c self
+  local -a ds
+  self=$(readlink -f -- "$DOTFILES/bin/gh-identity")
+  IFS=: read -ra ds <<<"${PATH:-}"
+  for d in "${ds[@]}"; do
+    [[ $d == /* ]] || continue # never ./gh from the current directory
+    c=$d/gh
+    if [[ -x $c && ! -d $c && $(readlink -f -- "$c") != "$self" ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# ~/.local/bin/gh → bin/gh-identity while a real gh is installed (ADR 0018).
+_identity_gh_wrapper() {
+  local w=$HOME/.local/bin/gh src=$DOTFILES/bin/gh-identity
+  if [[ -e $w && ! -L $w ]]; then
+    log_warn "$(tildify "$w") is a real gh binary: per-directory GitHub accounts are disabled (install gh with apt instead)"
+    return 0
+  fi
+  if _identity_real_gh >/dev/null; then
+    link "$src" "$w"
+  elif [[ -L $w && $(readlink "$w") == "$src" ]]; then
+    remove_file "$w" # gh was uninstalled
+  fi
+}
+
+module_doctor() {
+  "$DOTFILES/bin/git-ssh-doctor" "$@"
+}

@@ -1,0 +1,28 @@
+# ~/.ssh/config — dotfiles, ssh module. Guide: docs/ssh-git.md
+#
+# Reading rules
+#  1. For each option the FIRST value found wins — except IdentityFile,
+#     CertificateFile, LocalForward, RemoteForward and SendEnv, which accumulate.
+#  2. Git keys are chosen by TAG (ssh -P <tag>), never by URL or alias. The
+#     identity module generates config.d/10-forges.conf (every forge in the
+#     registry: pinned host keys only) and config.d/20-identity-<id>.conf.
+#  3. The `Host *` block holds the safe defaults and MUST stay last.
+#  4. Never enable ControlMaster for forges: %C does not include the tag, so a
+#     tagged session would ride an untagged one's connection (and key).
+#  5. Paths are absolute on purpose: ssh expands ~ from the passwd entry, not
+#     $HOME, which would break isolated test runs.
+
+Include {{HOME}}/.ssh/config.d/*.conf
+
+# ── Safe defaults — MUST BE LAST ──────────────────────────────────────
+Host *
+    IdentitiesOnly yes
+    # No implicit keys: without this, a host no block gives a key to would
+    # be offered ~/.ssh/id_rsa, id_ecdsa, id_ed25519… if they exist. A key
+    # routed above is kept (IdentityFile accumulates). ADR 0023.
+    IdentityFile none
+    ForwardAgent no
+    ForwardX11 no
+    StrictHostKeyChecking ask
+    UpdateHostKeys yes
+    HashKnownHosts no

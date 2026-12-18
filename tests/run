@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# tests/run — run tests/*.test.sh in parallel, each in its own process and TMPDIR.
+#   tests/run                 all tests
+#   tests/run e2e privacy     only files whose name contains "e2e" or "privacy"
+#   tests/run --fast          all but the slow ones (SLOW below): the pre-push loop
+#   tests/run -j 1            one at a time (TEST_JOBS; default: number of CPUs)
+# Output is shown only on failure, in file order. A test FAILS if anything it
+# started outlives it (any process still carrying its TMPDIR: ssh-agent, tmux,
+# …) or if it leaves files in its TMPDIR.
+set -uo pipefail
+
+dir=$(cd -- "$(dirname -- "$0")" && pwd)
+tmp=${TMPDIR:-/tmp}
+SLOW=(mutation)
+jobs=${TEST_JOBS:-$(nproc)}
+fast=0
+filters=()
+while (($#)); do
+  case $1 in
+    --fast) fast=1 ;;
+    -j)
+      jobs=${2:?-j needs a number}
+      shift
+      ;;
+    -h | --help)
+      awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
+      exit 0
+      ;;
+    *) filters+=("$1") ;;
+  esac
+  shift
+done
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || {
+  echo "tests/run: -j must be a positive number" >&2
+  exit 2
+}
+
+# Processes whose environment holds TMPDIR=<dir>: whatever a test started.
+stragglers() {
+  local p
+  for p in /proc/[0-9]*; do
+    grep -qzxF "TMPDIR=$1" "$p/environ" 2>/dev/null && echo "${p#/proc/}"
+  done
+  return 0
+}
+
+names=()
+for t in "$dir"/*.test.sh; do
+  name=$(basename "$t" .test.sh)
+  if ((${#filters[@]})); then
+    match=0
+    for f in "${filters[@]}"; do [[ $name == *"$f"* ]] && match=1; done
+    ((match)) || continue
+  fi
+  ((fast)) && [[ " ${SLOW[*]} " == *" $name "* ]] && continue
+  names+=("$name")
+done
+
+results=$(mktemp -d "$tmp/dotfiles-results.XXXXXX")
+trap 'rm -rf "$results"' EXIT
+
+# run_one <name> — run the test, then judge leaks; writes <name>.rc/.out/.time.
+run_one() {
+  local name=$1 ttmp rc start out left pids
+  start=$SECONDS
+  ttmp=$(mktemp -d "$tmp/dotfiles-run.XXXXXX")
+  # To a file, not $(…): a command substitution waits until every process
+  # holding the pipe exits — a leaked one would hang the whole run.
+  TMPDIR=$ttmp bash "$dir/$name.test.sh" >"$results/$name.log" 2>&1 </dev/null
+  rc=$?
+  out=$(<"$results/$name.log")
+  pids=$(stragglers "$ttmp")
+  if [[ -n $pids ]]; then
+    out+=$'\n'"LEAK: processes left running: $(ps -o comm= -p "${pids//$'\n'/,}" | sort | uniq -c | xargs)"
+    # shellcheck disable=SC2086  # one pid per word
+    kill $pids 2>/dev/null
+    rc=1
+  fi
+  left=$(find "$ttmp" -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)
+  rm -rf "$ttmp"
+  if [[ -n $left ]]; then
+    out+=$'\n'"LEAK: temp files left behind: $left"
+    rc=1
+  fi
+  printf '%s' "$out" >"$results/$name.out"
+  echo "$rc" >"$results/$name.rc"
+  echo "$((SECONDS - start))" >"$results/$name.time"
+}
+
+for name in "${names[@]}"; do
+  while (($(jobs -rp | wc -l) >= jobs)); do wait -n; done
+  run_one "$name" &
+done
+wait
+
+pass=0 failed=()
+for name in "${names[@]}"; do
+  rc=$(cat "$results/$name.rc" 2>/dev/null || echo 1)
+  if [[ $rc == 0 ]]; then
+    printf 'ok      %-14s %3ss\n' "$name" "$(cat "$results/$name.time")"
+    pass=$((pass + 1))
+  else
+    printf 'FAIL    %-14s %3ss\n' "$name" "$(cat "$results/$name.time" 2>/dev/null || echo '?')"
+    sed 's/^/        │ /' "$results/$name.out"
+    echo
+    failed+=("$name")
+  fi
+done
+printf -- '-- %d passed, %d failed%s\n' "$pass" "${#failed[@]}" "${failed[*]:+ (${failed[*]})}"
+((${#failed[@]} == 0))

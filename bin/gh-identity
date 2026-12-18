@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# gh-identity — installed as ~/.local/bin/gh, ahead of the real gh on PATH.
+#
+# Runs the real gh as the GitHub account of the CURRENT DIRECTORY's identity:
+# `dotfiles.github`, set per directory by the identity module (registry field
+# `github`). The account's token comes from gh's own store (`gh auth token
+# --user`) and is passed as GH_TOKEN to that one gh process only: no
+# `gh auth switch`, no global state, no race between terminals.
+#
+# Passed through unchanged:
+#   - directories without an identity (or whose identity has no `github`);
+#   - `gh auth …` (login, status, switch behave as usual), and commands that
+#     need no account: help, version, completion, config, alias;
+#   - an explicit GH_TOKEN / GITHUB_TOKEN, or GH_HOST other than github.com.
+# Fails closed: if the directory's account is not logged in, gh does not run
+# as whichever account happens to be active.
+#
+# DOTFILES_GH_EXPLAIN=1 gh …  prints the decision instead of running gh.
+# See docs/ssh-git.md#github-cli-gh and docs/adr/0018.
+set -euo pipefail
+
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+# The real gh: the first `gh` on PATH that is not this script. Only absolute
+# PATH entries: an empty or relative one would run ./gh from the current
+# directory and hand it the account's token.
+real=
+IFS=: read -ra dirs <<<"${PATH:-}"
+for d in "${dirs[@]}"; do
+  [[ $d == /* ]] || continue
+  c=$d/gh
+  if [[ -x $c && ! -d $c && $(readlink -f -- "$c") != "$self" ]]; then
+    real=$c
+    break
+  fi
+done
+[[ -n $real ]] || {
+  echo "gh: GitHub CLI is not installed (sudo apt install gh)" >&2
+  exit 127
+}
+
+# Outside a repository git resolves no identity (includeIf needs a repo), yet
+# that is where `gh repo clone` runs. The identity module writes the same
+# directory → identity mapping to identities.tsv; the most specific match wins.
+lookup() {
+  local map=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/identities.tsv
+  local here phys best='' len=0 dir real_dir id gh p d
+  here=$PWD phys=$(pwd -P)
+  [[ -r $map ]] || return 0
+  while IFS=$'\t' read -r dir id gh; do
+    [[ -n $dir && $dir != \#* ]] || continue
+    # Compare logical and physical spellings of both sides (symlinked dirs).
+    real_dir=$(cd -- "$dir" 2>/dev/null && pwd -P) || real_dir=$dir
+    for p in "$here" "$phys"; do
+      for d in "$dir" "$real_dir"; do
+        if [[ $p == "$d" || $p == "$d"/* ]] && ((${#dir} > len)); then
+          best=$id$'\t'$gh len=${#dir}
+        fi
+      done
+    done
+  done <"$map"
+  printf '%s' "$best"
+}
+
+decide() {
+  # Commands that use no account (or manage the accounts themselves).
+  case ${1:-} in
+    auth | help | version | completion | config | alias | --version | --help | -h | "")
+      echo "passthrough: gh ${1:-} (no account needed)"
+      return
+      ;;
+    *) ;; # every other command runs as the directory's account
+  esac
+  [[ -z ${GH_TOKEN:-}${GITHUB_TOKEN:-} ]] || {
+    echo "passthrough: GH_TOKEN/GITHUB_TOKEN already set"
+    return
+  }
+  [[ -z ${GH_HOST:-} || ${GH_HOST} == github.com ]] || {
+    echo "passthrough: GH_HOST=$GH_HOST"
+    return
+  }
+  local id login row
+  # Inside a repository its git config decides (it may include an identity by hand).
+  if id=$(git config --get dotfiles.identity 2>/dev/null); then
+    login=$(git config --get dotfiles.github 2>/dev/null) || login=
+  else
+    row=$(lookup)
+    id=${row%%$'\t'*} login=${row#*$'\t'}
+  fi
+  if [[ -z $id ]]; then
+    echo "passthrough: no identity here"
+  elif [[ -z $login ]]; then
+    echo "passthrough: identity $id has no github account"
+  else
+    echo "account: $login (identity $id)"
+  fi
+}
+
+decision=$(decide "$@")
+if [[ -n ${DOTFILES_GH_EXPLAIN:-} ]]; then
+  printf '%s\n' "$decision"
+  exit 0
+fi
+[[ $decision == account:* ]] || exec "$real" "$@"
+
+login=${decision#account: }
+login=${login%% *}
+if ! token=$("$real" auth token --hostname github.com --user "$login" 2>/dev/null) || [[ -z $token ]]; then
+  {
+    echo "gh: this directory belongs to GitHub account '$login', which gh is not logged in to."
+    echo "    gh auth login --hostname github.com --git-protocol ssh   (sign in as $login; skip the SSH key upload)"
+    echo "    Not running gh as another account (docs/ssh-git.md#github-cli-gh)."
+  } >&2
+  exit 1
+fi
+GH_TOKEN=$token exec "$real" "$@"

@@ -1,0 +1,3 @@
+# Release signers: the keys allowed to sign release tags (ADR 0034). Public keys.
+# CI refuses a release tag that no key here signed.
+124787909+hoangthaininh@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMqoWfkwsxvu+/3zg0h3HficOt2fAb3xM5EwKf3Lc5iz

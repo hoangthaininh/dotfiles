@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# pre-commit — block commits that leak personal data or secrets, or break doc links; lint when tools exist.
+# Enable once per clone: make hooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tests/privacy.test.sh
+tests/docs.test.sh
+# Secrets in what is about to be committed (CI scans every commit as well).
+if command -v gitleaks >/dev/null; then
+  gitleaks protect --staged --redact --no-banner
+else
+  echo "pre-commit: gitleaks not installed — secret scan skipped (CI still runs it)" >&2
+fi
+
+if command -v shellcheck >/dev/null && command -v shfmt >/dev/null; then
+  make -s lint
+  make -s lint-docs
+else
+  echo "pre-commit: shellcheck/shfmt not installed — lint skipped (CI still runs it)" >&2
+fi

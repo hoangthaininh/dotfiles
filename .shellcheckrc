@@ -1,0 +1,8 @@
+# Resolve `# shellcheck source=` directives relative to each script's directory.
+source-path=SCRIPTDIR
+external-sources=true
+
+# Optional checks (shellcheck --list-optional) that hold for the whole repo.
+# A case without a default silently ignores an unexpected value: say what
+# happens to it (fail closed, or an explicit no-op with the reason).
+enable=add-default-case,avoid-negated-conditions,avoid-nullary-conditions,deprecate-which,quote-safe-variables,require-double-brackets,useless-use-of-cat

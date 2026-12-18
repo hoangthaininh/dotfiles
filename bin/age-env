@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# age-env — manage age-encrypted dotenv files (secrets module, docs/secrets.md).
+#
+# Usage: age-env init                create your age identity (once per machine)
+#        age-env edit [file]         edit file (default .env.age) in $EDITOR
+#        age-env recipients [file]   who can decrypt file's directory's secrets
+#
+# Recipients: the public keys in .age-recipients next to the file (one per line,
+# commit it: it is how a team shares a secret), else your own identity.
+# The plaintext exists only while you edit, in $XDG_RUNTIME_DIR (memory, 700),
+# and is removed afterwards — also when the editor fails.
+set -euo pipefail
+
+ID=${AGE_ENV_IDENTITY:-${XDG_CONFIG_HOME:-$HOME/.config}/age/keys.txt}
+die() {
+  echo "age-env: $*" >&2
+  exit 1
+}
+command -v age >/dev/null || die "age is not installed (sudo apt install age)"
+
+recipients() { # recipients <file> — print age recipient lines
+  local r
+  r=$(dirname -- "$1")/.age-recipients
+  if [[ -f $r ]]; then
+    grep -vE '^[[:space:]]*(#|$)' "$r"
+  else
+    [[ -f $ID ]] || die "no .age-recipients next to $1 and no identity: age-env init"
+    age-keygen -y "$ID"
+  fi
+}
+
+case ${1:-} in
+  init)
+    [[ ! -e $ID ]] || die "$ID exists already (public key: $(age-keygen -y "$ID"))"
+    mkdir -p "$(dirname "$ID")"
+    chmod 700 "$(dirname "$ID")"
+    (umask 077 && age-keygen -o "$ID" 2>/dev/null)
+    echo "created $ID — back it up offline; public key (share it, put it in .age-recipients):"
+    age-keygen -y "$ID"
+    ;;
+  recipients)
+    recipients "${2:-.env.age}"
+    ;;
+  edit)
+    f=${2:-.env.age}
+    rt=${XDG_RUNTIME_DIR:-}
+    [[ -n $rt && -d $rt && -O $rt ]] || die "XDG_RUNTIME_DIR is not set: refusing to put plaintext on disk"
+    tmp=$(mktemp -d "$rt/age-env.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    plain=$tmp/$(basename -- "${f%.age}")
+    if [[ -f $f ]]; then age --decrypt --identity "$ID" -o "$plain" "$f"; else : >"$plain"; fi
+    before=$(sha256sum <"$plain")
+    "${EDITOR:-nano}" "$plain"
+    if [[ $(sha256sum <"$plain") == "$before" && -f $f ]]; then
+      echo "age-env: unchanged"
+      exit 0
+    fi
+    rcpt=$tmp/recipients
+    recipients "$f" >"$rcpt"
+    [[ -s $rcpt ]] || die "no recipients"
+    age --encrypt --armor -R "$rcpt" -o "$f.tmp" "$plain"
+    mv -f -- "$f.tmp" "$f"
+    echo "age-env: wrote $f for $(wc -l <"$rcpt") recipient(s) — then: direnv reload"
+    ;;
+  -h | --help | "")
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
+    ;;
+  *) die "unknown command: $1 (see --help)" ;;
+esac

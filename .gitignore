@@ -1,0 +1,9 @@
+# Machine-local data never belongs in the repo (ADR 0005).
+local.env
+*.local
+
+# make coverage output
+/coverage/
+
+# Your own profile layer: a separate (private) repository cloned here (ADR 0031).
+/profile/
