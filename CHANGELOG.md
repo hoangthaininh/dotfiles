@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 First public release.
 
 ### Added
@@ -23,4 +25,5 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/commits/main
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hoangthaininh/dotfiles/releases/tag/v0.1.0
