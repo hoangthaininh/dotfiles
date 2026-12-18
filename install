@@ -65,7 +65,7 @@ deps_of() {
       printf '%s\n' "${MODULE_DEPS[@]}"
       ((headless)) || printf '%s\n' "${MODULE_DEPS_DESKTOP[@]}"
     )
-  done | grep . | sort -u | paste -sd' '
+  done | sed '/^$/d' | sort -u | paste -sd' ' # sed, not grep: no packages is not an error
 }
 
 DOTFILES_MODE=apply

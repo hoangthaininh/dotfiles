@@ -150,6 +150,17 @@ want=$("$REPO/install" --list | sed -n 's/^ *deps: //p' | tr ' ' '\n' | grep -vx
 assert_eq "$("$REPO/install" --deps --headless)" "$want" "--deps --headless leaves out the desktop-only packages"
 assert_eq "$("$REPO/install" --deps --headless tmux)" "tmux" "--headless for named modules"
 if "$REPO/install" --headless >/dev/null 2>&1; then fail "--headless without --deps was accepted"; fi
+# Modules without packages (none, or only desktop ones under --headless): an
+# empty line, not a silent failure that would stop the bootstrap.
+r=$(t_tmpdir)
+cp -a "$REPO/install" "$REPO/lib" "$r/"
+mkdir -p "$r/nodeps" "$r/deskonly"
+printf 'MODULE_DESC=x\nMODULE_DEPS=()\nmodule_install() { :; }\n' >"$r/nodeps/module.sh"
+printf 'MODULE_DESC=x\nMODULE_DEPS=()\nMODULE_DEPS_DESKTOP=(wl-clipboard)\nmodule_install() { :; }\n' >"$r/deskonly/module.sh"
+out=$("$r/install" --deps nodeps) || fail "--deps failed for a module without packages"
+assert_eq "$out" "" "no packages: an empty list"
+out=$("$r/install" --deps --headless deskonly) || fail "--deps --headless failed for a desktop-only module"
+assert_eq "$out" "" "only desktop packages, headless: an empty list"
 [[ " $deps " == *" zsh "* && " $deps " == *" git "* ]] || fail "--deps misses core packages"
 assert_eq "$("$REPO/install" --deps tmux)" "tmux wl-clipboard" "--deps for named modules"
 if "$REPO/install" --deps no-such-module >/dev/null 2>&1; then fail "--deps accepted an unknown module"; fi

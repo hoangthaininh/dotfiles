@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Changed
 
-- `git-ssh-doctor` is organised as one function per section, run in order by `main`, with the state sections share declared in one place; its output is unchanged, line for line. New tests cover `--online`: each identity's route (tagged or not) and a failing authentication.
+- `git-ssh-doctor` is organised as one function per section, run in order by `main`, with the state sections share declared in one place; offline, its output is unchanged. `--online` now treats an identity the way the offline checks do: one without a declared forge (hand-made, outside the profile) is checked on github.com instead of being skipped, and its routing tag is read with the same rule. New tests cover `--online`: each identity's route (tagged or not) and a failing authentication.
 - Tests cover `use_sops_env` and `use_op_env` (through fakes of their CLIs: values stay literal, failures named), and the bootstrap with an existing profile repository cloned through `gh` (refused without a login).
 
 ### Fixed

@@ -20,7 +20,7 @@ A role switch would add a second code path to every module and double the tests,
 
 - **No role.** Modules keep detecting what the machine has at run time. A machine-wide switch is added only when a module must behave differently in a way it cannot detect.
 - **Packages:** a module lists the packages that only serve a graphical session in `MODULE_DEPS_DESKTOP` (optional). `./install --deps --headless` leaves them out; `./install --list` shows them as "desktop only". `--headless` is refused without `--deps`, because nothing else depends on it.
-- **The bootstrap detects the machine:** it is a desktop when a display manager is installed (`/etc/systemd/system/display-manager.service`) or it runs in a graphical session (`WAYLAND_DISPLAY`, `DISPLAY`), and headless otherwise. It prints the result and why. `--headless` and `--desktop` override it. With a release that has no `--headless` (before 0.3.0), it installs every package.
+- **The bootstrap detects the machine:** it is a desktop when a display manager is installed (`/etc/systemd/system/display-manager.service`) or it runs in a graphical session (`WAYLAND_DISPLAY`, `DISPLAY`), and headless otherwise. It prints the result and why. `--headless` and `--desktop` override it; a server reached with `ssh -X` has a `DISPLAY` and is taken for a desktop (the harmless direction: more packages). With a release that has no `--headless` (before 0.3.0), it installs every package, and says so.
 
 ## Consequences
 

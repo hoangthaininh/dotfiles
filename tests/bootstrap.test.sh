@@ -125,7 +125,7 @@ grep -q wl-clipboard "$T_ROOT/apt-desktop.log" || fail "a desktop did not get it
 # Detection, without a flag: no display manager and no graphical session is headless.
 out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
 assert_contains "$out" "machine: headless (detected" "headless detected"
-out=$(BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
+out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
 assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
 
 # --- options ------------------------------------------------------------------------

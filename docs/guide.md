@@ -59,7 +59,7 @@ It lists at the end what only you can do (log out and back in; Vigilant mode on 
 If something fails, run the same command again: finished steps are skipped.
 Options: `--help`; for an unattended machine, `--yes --profile <owner/repo> [--register]`. Design: [ADR 0037](adr/0037-bootstrap.md).
 
-On a server or in a container, the bootstrap detects that there is no graphical session and leaves out the packages only a desktop uses (the clipboard, notifications); it prints what it detected, and `--headless` or `--desktop` overrides it ([ADR 0038](adr/0038-headless-machines.md)). By hand: `sudo apt install -y $(./install --deps --headless)`.
+On a server or in a container, the bootstrap detects that there is no graphical session and leaves out the packages only a desktop uses (the clipboard, notifications); it prints what it detected, and `--headless` or `--desktop` overrides it (over `ssh -X`, a server looks like a desktop: pass `--headless`) ([ADR 0038](adr/0038-headless-machines.md)). By hand: `sudo apt install -y $(./install --deps --headless)`.
 
 ### By hand
 
