@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-18
+
 ### Added
 
 - `docs/reference.md`: every command's usage, every module with its packages, every make target, generated from the sources (`make reference`); a test fails when it falls behind. The README groups the docs by kind (tutorial, how-to, reference, explanation).
@@ -70,7 +72,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hoangthaininh/dotfiles/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hoangthaininh/dotfiles/releases/tag/v0.1.0
