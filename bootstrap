@@ -11,6 +11,9 @@
 #   --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
 #   --register           add each identity's key to its GitHub account (with --yes)
 #   --no-sudo            skip the package step (the packages are installed already)
+#   --headless           a machine without a graphical session (a server): no
+#                        desktop-only packages (default: detected; ADR 0038)
+#   --desktop            the opposite, when detection is wrong
 #   --yes                ask nothing; whatever needs a person is listed at the end
 #   --dry-run            print the plan; change nothing
 #   --restart            forget which steps are done
@@ -25,7 +28,7 @@ main() {
   shopt -s inherit_errexit
 
   local REPO=${BOOTSTRAP_REPO:-https://github.com/hoangthaininh/dotfiles.git}
-  local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0
+  local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0 machine=''
   local state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/bootstrap
   local -a manual=()
 
@@ -64,6 +67,8 @@ main() {
       --version) version=${2:?--version needs vX.Y.Z or main} && shift ;;
       --register) register=1 ;;
       --no-sudo) sudo=0 ;;
+      --headless) machine=headless ;;
+      --desktop) machine=desktop ;;
       --yes) yes=1 ;;
       --dry-run) dry=1 ;;
       --restart) rm -rf "$state" ;;
@@ -96,7 +101,20 @@ main() {
     */*) [[ $profile =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || die "--profile '$profile' is not owner/repo" ;;
     *) die "--profile must be owner/repo, new or example" ;;
   esac
+  # A desktop has a display manager or runs in a graphical session; anything
+  # else (a server over SSH, a container) is headless. Only the package list
+  # depends on it: the modules adapt by themselves at run time.
+  local why="--$machine"
+  if [[ -z $machine ]]; then
+    local dm=${BOOTSTRAP_DISPLAY_MANAGER:-/etc/systemd/system/display-manager.service} # tests override
+    if [[ -e $dm || -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
+      machine=desktop why="detected; --headless if wrong"
+    else
+      machine=headless why="detected: no display manager, no graphical session; --desktop if wrong"
+    fi
+  fi
   say "dotfiles bootstrap — engine in $dir, profile: $profile${version:+, version $version}"
+  info "machine: $machine ($why)"
   ((dry)) && info "(dry run: nothing will change)"
 
   # --- 1. packages (the only sudo) ---------------------------------------------------
@@ -141,8 +159,15 @@ main() {
   step engine "Engine: the latest verified release" engine
 
   packages_modules() {
-    # shellcheck disable=SC2046  # one package per word
-    sudo apt-get install -y -qq $("$dir/install" --deps) >/dev/null
+    local deps
+    if [[ $machine == headless ]]; then
+      # A release before 0.3.0 has no --headless: then every package.
+      deps=$("$dir/install" --deps --headless 2>/dev/null) || deps=$("$dir/install" --deps)
+    else
+      deps=$("$dir/install" --deps)
+    fi
+    # shellcheck disable=SC2086  # one package per word
+    sudo apt-get install -y -qq $deps >/dev/null
   }
   if ((sudo)); then step packages-modules "Packages the modules use" packages_modules; fi
 

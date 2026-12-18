@@ -143,8 +143,13 @@ assert_eq "$(wc -l <"$DOTFILES_LOCAL_ENV")" 3 "no blank line added"
 
 # --- install --deps: the union of the deps --list shows, once each ---------
 deps=$("$REPO/install" --deps)
-want=$("$REPO/install" --list | sed -n 's/^ *deps: //p' | tr ' ' '\n' | grep -vx none | sort -u | paste -sd' ')
+want=$("$REPO/install" --list | sed -n 's/^ *\(deps\|desktop only\): //p' | tr ' ' '\n' | grep -vx none | sort -u | paste -sd' ')
 assert_eq "$deps" "$want" "--deps lists every module's packages once"
+# --headless (ADR 0038): the same, without the desktop-only packages.
+want=$("$REPO/install" --list | sed -n 's/^ *deps: //p' | tr ' ' '\n' | grep -vx none | sort -u | paste -sd' ')
+assert_eq "$("$REPO/install" --deps --headless)" "$want" "--deps --headless leaves out the desktop-only packages"
+assert_eq "$("$REPO/install" --deps --headless tmux)" "tmux" "--headless for named modules"
+if "$REPO/install" --headless >/dev/null 2>&1; then fail "--headless without --deps was accepted"; fi
 [[ " $deps " == *" zsh "* && " $deps " == *" git "* ]] || fail "--deps misses core packages"
 assert_eq "$("$REPO/install" --deps tmux)" "tmux wl-clipboard" "--deps for named modules"
 if "$REPO/install" --deps no-such-module >/dev/null 2>&1; then fail "--deps accepted an unknown module"; fi

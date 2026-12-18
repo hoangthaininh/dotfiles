@@ -14,6 +14,7 @@
       "Bash(./install --check)",
       "Bash(./install --list)",
       "Bash(./install --deps)",
+      "Bash(./install --deps --headless)",
       "Bash(./doctor)",
       "Bash(./doctor --json)",
       "Bash(./restore --list)",

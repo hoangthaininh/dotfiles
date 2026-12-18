@@ -20,7 +20,7 @@ bin/dotfiles-healthcheck                                the runner
 
 | Step | Behaviour |
 |---|---|
-| When | First Monday of the month, 10:00 (up to 30 min later). If the machine was off, at the next login (`Persistent=true`) |
+| When | First Monday of the month, 10:00 (up to 30 min later). If the machine was off, at the next login (`Persistent=true`). On a headless machine, only while you are logged in, unless lingering is on (`loginctl enable-linger`) |
 | Network | Waits up to 2 min for github.com. Without network it runs the offline checks only and says so in the log, instead of reporting an outage |
 | Result | Every module doctor's `Result:` line is totalled |
 | Clean | Nothing is shown. The log is kept |

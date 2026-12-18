@@ -12,6 +12,9 @@ A module is a directory with a `module.sh`. `./install` runs each selected modul
 MODULE_DESC="One line: what this module manages"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(apt-package ...)   # documented, never installed by ./install (no sudo)
+# shellcheck disable=SC2034  # read by ./install --deps
+MODULE_DEPS_DESKTOP=(...)       # optional: packages only a graphical session uses (ADR 0038);
+                                # the module must still work without them
 
 module_install() {              # required
   ...

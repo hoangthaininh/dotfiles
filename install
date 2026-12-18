@@ -10,6 +10,8 @@
 #       --version     print the engine's version
 #       --deps        print the apt packages the modules need, one line
 #                     (sudo apt install -y $(./install --deps))
+#       --headless    with --deps: leave out packages that only serve a
+#                     graphical session (a server, a container; ADR 0038)
 #   -h, --help        show this help
 set -euo pipefail
 # Command substitutions keep errexit: without this, bash turns set -e off
@@ -41,29 +43,34 @@ list_modules() {
   local m
   for m in "${DEFAULT_MODULES[@]}"; do
     (
+      MODULE_DEPS_DESKTOP=()
       # shellcheck source=/dev/null
       source "$DOTFILES/$m/module.sh"
       printf '%-12s %s\n%-12s deps: %s\n' "$m" "$MODULE_DESC" "" "${MODULE_DEPS[*]:-none}"
+      ((${#MODULE_DEPS_DESKTOP[@]} == 0)) || printf '%-12s desktop only: %s\n' "" "${MODULE_DEPS_DESKTOP[*]}"
     )
   done
 }
 
-# deps_of <module...> — the union of their MODULE_DEPS, sorted, on one line.
+# deps_of <module...> — the union of their MODULE_DEPS (and MODULE_DEPS_DESKTOP
+# unless --headless), sorted, on one line.
 deps_of() {
   local m
   for m; do
     [[ -f $DOTFILES/$m/module.sh ]] || die "unknown module: $m (see --list)"
     (
+      MODULE_DEPS_DESKTOP=()
       # shellcheck source=/dev/null
       source "$DOTFILES/$m/module.sh"
       printf '%s\n' "${MODULE_DEPS[@]}"
+      ((headless)) || printf '%s\n' "${MODULE_DEPS_DESKTOP[@]}"
     )
-  done | sort -u | paste -sd' '
+  done | grep . | sort -u | paste -sd' '
 }
 
 DOTFILES_MODE=apply
 NO_SYSTEMD=${NO_SYSTEMD:-0} # also from the environment (containers, the doctor)
-mods=()
+mods=() headless=0
 while (($#)); do
   case $1 in
     -n | --dry-run) DOTFILES_MODE=dry-run ;;
@@ -75,6 +82,7 @@ while (($#)); do
       exit 0
       ;;
     --deps) want_deps=1 ;;
+    --headless) headless=1 ;;
     -h | --help)
       usage
       exit 0
@@ -90,6 +98,7 @@ while (($#)); do
 done
 ((${#mods[@]})) || mods=("${DEFAULT_MODULES[@]}")
 check_modules "${mods[@]}"
+((!headless)) || [[ -n ${want_deps:-} ]] || die "--headless goes with --deps (the modules adapt to a headless machine by themselves)"
 if [[ -n ${want_deps:-} ]]; then
   deps_of "${mods[@]}"
   exit 0

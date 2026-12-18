@@ -100,6 +100,34 @@ assert_contains "$out" "profile: me/profile in $dir/profile" "the profile reposi
 mkdir -p "$HOME/Workspace/clients/globex/r" && git -C "$HOME/Workspace/clients/globex/r" init -q
 assert_eq "$(git -C "$HOME/Workspace/clients/globex/r" config user.email)" "work@test.invalid" "the cloned profile is the one installed"
 
+# --- packages: through sudo + apt-get (fakes); a headless machine skips desktop ones ---
+fk=$(t_tmpdir)
+cat >"$fk/sudo" <<'EOF'
+#!/bin/sh
+# fake sudo: runs the command as the same user
+"$@"
+EOF
+cat >"$fk/apt-get" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$FAKE_APT_LOG"
+EOF
+chmod +x "$fk/sudo" "$fk/apt-get"
+for m in headless desktop; do
+  t_home
+  export NO_SYSTEMD=1 FAKE_APT_LOG=$T_ROOT/apt-$m.log
+  out=$(PATH="$fk:$PATH" "$B" --yes --"$m" --profile example --dir "$HOME/engine" 2>&1) || fail "bootstrap --$m failed: $out"
+  assert_contains "$out" "machine: $m (--$m)" "--$m is shown"
+  grep -q -- "install -y -qq git gh" "$FAKE_APT_LOG" || fail "--$m: the base packages were not installed"
+  grep -q -- " tmux " "$FAKE_APT_LOG" || fail "--$m: the modules' packages were not installed"
+done
+grep -q wl-clipboard "$T_ROOT/apt-headless.log" && fail "a headless machine got desktop-only packages"
+grep -q wl-clipboard "$T_ROOT/apt-desktop.log" || fail "a desktop did not get its clipboard package"
+# Detection, without a flag: no display manager and no graphical session is headless.
+out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
+assert_contains "$out" "machine: headless (detected" "headless detected"
+out=$(BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/x" 2>&1)
+assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
+
 # --- options ------------------------------------------------------------------------
 "$B" --yes --no-sudo --dir "$HOME/x" >/dev/null 2>&1 && fail "--yes without --profile was accepted"
 "$B" --yes --no-sudo --profile 'not a repo' >/dev/null 2>&1 && fail "a bad --profile was accepted"
