@@ -161,7 +161,7 @@ main() {
   packages_modules() {
     local deps
     if [[ $machine == headless ]]; then
-      # A release before 0.3.0 has no --headless: then every package.
+      # A release before 0.2.2 has no --headless: then every package.
       if ! deps=$("$dir/install" --deps --headless 2>/dev/null); then
         info "this release has no --headless: installing every package, desktop ones included"
         deps=$("$dir/install" --deps)
