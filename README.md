@@ -9,18 +9,63 @@ Linux workstation configuration (Ubuntu 26.04), built to be **verifiable**: ever
 - **tmux by project.** One session per project directory; splits stay in it, and copies reach the clipboard.
 - **Self-checking, and undoable.** `./doctor` verifies behaviour, not just files, and a monthly timer runs it. `./restore` puts back whatever an install replaced.
 
-## Quick start
+## Set up a new machine
 
-On a new Ubuntu machine, one command ([what it does](docs/guide.md#in-one-command)):
+### Before you start
+
+- A fresh Ubuntu 26.04 machine, as your own user (not root), with `sudo`.
+- Your **profile repository** (private, on GitHub): your identities, and what the engine needs to know about them. No profile yet? Use `--profile new` and the bootstrap makes one with questions, or `--profile example` to try the engine first.
+- For each identity: its **e-mail** (`./install` asks for it when the profile does not hold it) and the **GitHub account** to log in to.
+- Nothing to copy from the old machine: keys are created new, with a passphrase, on every machine. Exception: if you use encrypted `.env.age` files, bring your age identity (`~/.config/age/keys.txt`) from your password manager, or the files cannot be decrypted.
+
+### One command
 
 ```bash
-bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
+bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap) \
+  --profile <you>/<your-profile-repo> \
+  --dir ~/Workspace/personal/dotfiles
 ```
 
-On a machine that already has the repo:
+- `--dir` is where the engine goes. Put it inside your personal identity's directory, so that commits to the engine are signed as you. Outside every identity directory (the default, `~/.local/share/dotfiles`) commits are refused.
+- It runs only a release whose tag a known key signed, and every step resumes: after a failure or an interruption, run the same command again.
+- Headless machines (servers, containers) are detected; `--headless` / `--desktop` override it. `--help` lists every option; [what it does, step by step](docs/guide.md#in-one-command).
+
+It asks for what only you can give, in this order:
+
+1. your `sudo` password (packages: the only step that uses `sudo`);
+2. a GitHub login in the browser, to clone your private profile;
+3. a passphrase for each identity's new SSH key;
+4. each identity's e-mail, if the profile does not hold it;
+5. whether to add each key to its GitHub account (authentication and signing; `gh` must be logged in to that account);
+6. your password, to make zsh your login shell.
+
+At the end it lists what is left for you.
+Unattended (`--yes`, for provisioning) it asks nothing and lists the rest instead; the e-mails must then be in the profile or in `~/.config/dotfiles/local.env` beforehand, or the install step stops and names the missing one.
+
+### Then
 
 ```bash
-sudo apt install -y $(./install --deps)   # packages the modules use
+gh auth login                       # once per further GitHub account, then: dotfiles identity register <id>
+# log out and back in: the SSH agent and the login shell
+cd ~/Workspace/personal/dotfiles && ./doctor --online --sign
+```
+
+`doctor: all good` means this machine behaves like the old one: every identity commits, signs and authenticates as itself.
+Retiring the old machine: remove its keys from your GitHub accounts ([how](docs/ssh-git.md#lost-machine-suspected-compromise-or-machine-change)).
+
+### A machine that has dotfiles already
+
+The bootstrap refuses to set up a second engine. Update the one you have:
+
+```bash
+cd <engine> && git pull --ff-only && ./install
+./doctor --online --sign
+```
+
+Without the bootstrap (packages by hand, then the engine):
+
+```bash
+sudo apt install -y $(./install --deps)   # packages the modules use (--headless: no desktop ones)
 ./install --dry-run                        # what would change
 ./install                                  # apply (prompts for missing local values)
 ./doctor --online --sign                   # drift + invariants + forge logins + signed commits

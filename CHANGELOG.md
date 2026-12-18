@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- README: a complete guide to setting up a new machine — what to have ready, the one command with `--profile` and `--dir`, what it asks and in which order, what is left afterwards, and how to update a machine that has dotfiles already.
+
 ## [0.2.3] - 2026-12-18
 
 ### Fixed
