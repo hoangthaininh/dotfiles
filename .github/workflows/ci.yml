@@ -76,12 +76,19 @@ jobs:
           if-no-files-found: ignore
 
   mutation:
-    name: mutation
+    # The slowest job, split in three: each shard is every third mutant, and
+    # together they are the whole list (tests/mutation.test.sh, MUTATION_SHARD).
+    name: mutation (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      MUTATION_SHARD: ${{ matrix.shard }}/3
     steps:
       - name: Git, for a real checkout
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null

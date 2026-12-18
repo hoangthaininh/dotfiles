@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- CI runs the mutation test, its slowest job, as three shards side by side (`MUTATION_SHARD=k/n`); together they are the whole list, each mutant once.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

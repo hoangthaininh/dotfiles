@@ -81,7 +81,7 @@ Every job runs a `make ci-*` target in `ubuntu:26.04`; `make ci-local` runs them
 | workflows | actionlint and zizmor over `.github/workflows` |
 | lint | shellcheck, shfmt, `zsh -n`, markdownlint, codespell |
 | test | every test but mutation, under kcov (coverage floor) |
-| mutation | every mutant must die for its own reason |
+| mutation | every mutant must die for its own reason; three shards side by side (`MUTATION_SHARD=k/3`) |
 | e2e | end to end as a real user, real `$HOME`, umask 002; the bootstrap as a new user with real `sudo` and apt |
 | secrets | gitleaks over every commit |
 

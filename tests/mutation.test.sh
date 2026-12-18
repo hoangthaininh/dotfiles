@@ -93,10 +93,18 @@ run_mutant() {
 }
 
 jobs_max=${MUTATION_JOBS:-$(nproc)}
+# MUTATION_SHARD=k/n: only every n-th mutant, starting at the k-th (CI runs the
+# n shards side by side; together they are the whole list, each mutant once).
+shard=${MUTATION_SHARD:-1/1}
+[[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || fail "MUTATION_SHARD must be k/n, not '$shard'"
+shard_k=${BASH_REMATCH[1]} shard_n=${BASH_REMATCH[2]}
+((shard_k <= shard_n)) || fail "MUTATION_SHARD: k must not exceed n ('$shard')"
 results=$(t_tmpdir)
-total=0 skipped=0 i=0
+total=0 skipped=0 i=0 idx=0
 while IFS='|' read -r name file expect expr; do
   [[ -n $name ]] || continue
+  idx=$((idx + 1))
+  (((idx - 1) % shard_n == shard_k - 1)) || continue
   if [[ $name =~ ^\[([a-z0-9-]+)\]\  ]] && ! command -v "${BASH_REMATCH[1]}" >/dev/null; then
     echo "skipped  $name (${BASH_REMATCH[1]} not installed)"
     skipped=$((skipped + 1))
@@ -110,4 +118,5 @@ wait
 cat "$results"/*
 survivors=$(cat "$results"/* | grep -cE '^(SURVIVED|BROKEN|WRONG) ' || true)
 ((survivors == 0)) || fail "$survivors of $total mutant(s) survived"
-if ((skipped)); then echo "mutation: $total/$total killed, $skipped skipped"; else echo "mutation: $total/$total killed"; fi
+label=$( ((shard_n == 1)) || echo " (shard $shard of $idx)")
+if ((skipped)); then echo "mutation: $total/$total killed, $skipped skipped$label"; else echo "mutation: $total/$total killed$label"; fi
