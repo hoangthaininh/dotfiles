@@ -19,6 +19,7 @@ make coverage       # line coverage with a floor (needs kcov)
 tests/run <name>    # one test file, e.g. tests/run identity validate
 ./install --dry-run # what ./install would change on THIS machine (read-only)
 ./doctor            # drift + invariants on THIS machine (read-only)
+bin/dotfiles identity list   # identities and key status (read-only); add/remove change the user's profile: ask first
 tools/release --dry-run  # the next version and its notes (read-only)
 make ci-local       # every CI job in an ubuntu:26.04 container (docker; changes nothing here)
 ```

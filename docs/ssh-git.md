@@ -245,6 +245,17 @@ Machine-only overrides go in `~/.gitconfig`, which is read last.
 
 ### Add an identity
 
+With questions ([ADR 0036](adr/0036-dotfiles-cli-identity-wizard.md)) — only the name and the e-mail need typing; everything else is derived and can be changed:
+
+```bash
+dotfiles identity add
+```
+
+It derives the id from the name (in any language: `Công ty Á Châu` → `cong-ty-a-chau`), suggests a directory next to your most recent identity's, fills the commit name and a noreply e-mail from the GitHub account when `gh` is logged in to it, creates the key with a passphrase, writes the file to your own profile layer only after the engine accepts it, runs `./install`, and can add the key to the GitHub account for authentication and signing (`--register`).
+Every question has a flag, and `--yes` asks nothing (for scripts and company provisioning); `--dry-run` prints the file. `dotfiles identity list` shows every identity with its key status.
+
+By hand, the same result:
+
 1. Create the key, with a passphrase (ADR 0025):
 
    ```bash
@@ -370,7 +381,7 @@ A planned **machine change** is steps 1 and 3 for the old machine's keys.
 
 1. Remove the key from the client's GitHub/GitLab account.
 2. Append the key to `~/.config/git/allowed_signers.history` with `valid-before=<today>` (see [Rotate a key](#rotate-a-key)).
-3. Delete `profile/identity/<id>.conf` and run `./install`. The generated SSH route and Git identity file are removed (with a backup).
+3. `dotfiles identity remove <id>` does steps 2–3: it keeps the key as a retired signer (`valid-before` now) so commits it signed stay Verified here, removes the identity file and runs `./install`. By hand: delete `profile/identity/<id>.conf` and run `./install`. The generated SSH route and Git identity file are removed (with a backup).
 4. `shred -u ~/.ssh/id_ed25519_<id> ~/.ssh/id_ed25519_<id>.pub`
 5. Archive or delete `~/Workspace/clients/<id>/` as the contract requires.
 

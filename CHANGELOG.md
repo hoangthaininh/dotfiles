@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 - `profile.conf` in a profile layer: its format (`[profile] schema`) and where identity directories go (`[workspace] root`); a layer written for a newer engine is refused instead of half-read ([ADR 0035](docs/adr/0035-profile-format-v1.md)).
 - An identity file may carry its commit `email`; `EMAIL_<ID>` in `local.env` still wins.
+- `dotfiles`, one command on your `PATH`: `dotfiles identity add` asks for a name and an e-mail and derives the rest (id, directory learned from your identities, commit name and noreply e-mail from the GitHub account, key with a passphrase), validates every answer and lets the engine check the file before it is kept; `identity list`; `identity remove` keeps old signatures verifiable. Every question has a flag; `--yes` asks nothing ([ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)).
 
 ### Changed
 

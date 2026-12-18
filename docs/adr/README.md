@@ -37,6 +37,7 @@
 | [0033](0033-restart-at-0.1.0.md) | Restart the public versions at 0.1.0; 0.y.z while the contract settles | Accepted |
 | [0034](0034-ci-cd.md) | CI/CD: parallel jobs, one required check, verified and attested releases | Accepted |
 | [0035](0035-profile-format-v1.md) | Profile format, schema 1: ids, passphrase by default, e-mail, profile.conf | Accepted |
+| [0036](0036-dotfiles-cli-identity-wizard.md) | The `dotfiles` command and the identity wizard | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

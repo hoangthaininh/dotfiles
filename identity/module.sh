@@ -295,6 +295,7 @@ module_install() {
   done
 
   link "$DOTFILES/bin/git-ssh-doctor" "$HOME/.local/bin/git-ssh-doctor"
+  link "$DOTFILES/bin/dotfiles" "$HOME/.local/bin/dotfiles"
   _identity_gh_wrapper
 }
 

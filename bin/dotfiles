@@ -1,0 +1,422 @@
+#!/usr/bin/env bash
+# dotfiles — one command for the engine (ADR 0036). Installed as ~/.local/bin/dotfiles.
+#
+# Usage: dotfiles install|doctor|restore [args]   the engine's own commands
+#        dotfiles version                         the engine's version
+#        dotfiles identity add [options]          create an identity, by questions or flags
+#        dotfiles identity list                   every identity, its directories, key, account
+#        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
+#
+# identity add options (each answers one question; --yes asks nothing):
+#   --name TEXT        what this identity is (a person, a client, a project)
+#   --id ID            the short id (default: from --name)
+#   --dir PATH         its directory (default: learned from your other identities)
+#   --forge HOST       repeatable (default: github.com); must be pinned
+#   --github LOGIN     the GitHub account used in that directory (gh)
+#   --org ORG          repeatable: the org's https:// URLs become SSH
+#   --commit-name TEXT the name in commits (default: the GitHub profile name)
+#   --email ADDR       the commit e-mail (suggested: the account's noreply address)
+#   --email-in profile|local   where the e-mail is kept (default: profile)
+#   --default | --tagged       the default identity (plain `ssh <forge>`), or not
+#   --key NAME         key file in ~/.ssh (default: id_ed25519_<id>; created if missing)
+#   --passphrase-optional      allow an unencrypted key (not recommended)
+#   --layer DIR        the profile layer to write to (default: your own, the last)
+#   --register         add the key to the GitHub account (authentication + signing)
+#   --no-install       write the identity only; do not run ./install
+#   --yes              ask nothing: missing required answers are an error
+#   --dry-run          print the identity file; change nothing
+set -euo pipefail
+shopt -s inherit_errexit
+
+DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)
+export DOTFILES
+for f in log validate env profile version; do
+  # shellcheck source=/dev/null
+  source "$DOTFILES/lib/$f.sh"
+done
+
+# Scratch space for this run, removed on exit whatever happens.
+run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-cli.XXXXXX")
+trap 'rm -rf "$run_tmp"' EXIT
+export TMPDIR=$run_tmp
+
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+die2() { # a usage error: exit 2
+  printf '%serror:%s %s\n' "$C_RED" "$C_OFF" "$*" >&2
+  exit 2
+}
+
+# --- registry helpers ---------------------------------------------------------------
+reg() { git config -f "$1" --get "identity.$2" 2>/dev/null || true; }
+reg_all() { git config -f "$1" --get-all "identity.$2" 2>/dev/null || true; }
+identity_files() {
+  local -a files
+  profile_list files 'identity/*.conf'
+  printf '%s\n' "${files[@]}"
+}
+email_var() { printf 'EMAIL_%s' "$(tr 'a-z-' 'A-Z_' <<<"$1")"; }
+expand() { printf '%s' "${1/#\~/$HOME}"; }
+
+# The real gh (not the per-directory wrapper this engine installs).
+real_gh() {
+  local d c self
+  local -a ds
+  self=$(readlink -f -- "$DOTFILES/bin/gh-identity")
+  IFS=: read -ra ds <<<"${PATH:-}"
+  for d in "${ds[@]}"; do
+    [[ $d == /* ]] || continue
+    c=$d/gh
+    if [[ -x $c && ! -d $c && $(readlink -f -- "$c") != "$self" ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# slug <text> — a candidate id: ASCII, lowercase, words joined by "-".
+slug() {
+  local s
+  s=$(printf '%s' "$1" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null || printf '%s' "$1")
+  s=$(tr '[:upper:]' '[:lower:]' <<<"$s" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/^[0-9-]+//' | cut -c1-32 | sed -E 's/-+$//')
+  printf '%s' "$s"
+}
+
+# --- questions ------------------------------------------------------------------------
+YES=0
+# ask <var> <question> <default> <check-function> <flag> — keep a value given by
+# flag (checked), else ask (re-ask on a bad answer), else the default under --yes.
+ask() {
+  local var=$1 q=$2 def=$3 check=$4 flag=$5 ans tries=0
+  if [[ -n ${!var:-} ]]; then
+    "$check" "${!var}" || die2 "$flag '${!var}': $(check_message "$check")"
+    return 0
+  fi
+  if ((YES)); then
+    [[ -n $def ]] || die2 "$flag is required with --yes"
+    "$check" "$def" || die2 "the default for $flag ('$def') is not valid: $(check_message "$check")"
+    printf -v "$var" '%s' "$def"
+    return 0
+  fi
+  while :; do
+    printf '  %s%s: ' "$q" "${def:+ [$def]}" >&2
+    IFS= read -r ans || die "no answer for: $q"
+    ans=${ans:-$def}
+    if "$check" "$ans"; then
+      printf -v "$var" '%s' "$ans"
+      return 0
+    fi
+    printf '  %s✗ %s%s\n' "$C_YLW" "$(check_message "$check")" "$C_OFF" >&2
+    ((++tries < 5)) || die "too many invalid answers"
+  done
+}
+# ask_opt — like ask, for an optional answer: under --yes an absent value stays empty.
+ask_opt() {
+  if ((YES)) && [[ -z ${!1:-} ]]; then return 0; fi
+  ask "$@"
+}
+yes_no() { # yes_no <question> <default y|n> → status
+  local q=$1 def=$2 ans
+  if ((YES)); then
+    [[ $def == y ]]
+    return
+  fi
+  printf '  %s [%s]: ' "$q" "$([[ $def == y ]] && echo Y/n || echo y/N)" >&2
+  IFS= read -r ans || ans=
+  ans=${ans:-$def}
+  [[ ${ans,,} == y* ]]
+}
+
+# shellcheck disable=SC2088  # messages show a literal "~/…"
+check_message() {
+  case $1 in
+    chk_name) echo "1–64 characters, no control characters" ;;
+    chk_id) echo "2–32 of a-z 0-9 -, a letter first, no trailing -, not reserved, not used yet" ;;
+    chk_dir) echo "~/… or an absolute path, no . or .., quotes or control characters, not another identity's directory" ;;
+    chk_email) echo "an e-mail address" ;;
+    chk_key) echo "a file name in ~/.ssh (not an OpenSSH default name such as id_ed25519)" ;;
+    chk_login) echo "a GitHub login, or empty" ;;
+    chk_orgs) echo "organisation names separated by spaces, or empty" ;;
+    *) echo "invalid" ;;
+  esac
+}
+chk_name() { [[ -n $1 && ${#1} -le 64 ]] && no_control_chars "$1"; }
+chk_id() { valid_identity_id "$1" && [[ " ${EXISTING_IDS[*]} " != *" $1 "* ]]; }
+chk_dir() {
+  valid_home_path "$1" || return 1
+  local d
+  for d in "${EXISTING_DIRS[@]}"; do [[ $(expand "${d%/}") != "$(expand "${1%/}")" ]] || return 1; done
+}
+chk_email() { valid_email "$1"; }
+chk_key() {
+  valid_key_name "$1" || return 1
+  case $1 in id_rsa | id_ecdsa | id_ecdsa_sk | id_ed25519 | id_ed25519_sk) return 1 ;; *) return 0 ;; esac
+}
+chk_login() { [[ -z $1 ]] || valid_github_login "$1"; }
+chk_orgs() {
+  local o
+  for o in $1; do valid_org "$o" || return 1; done
+}
+
+# --- identity add ---------------------------------------------------------------------
+identity_add() {
+  local name='' id='' dir='' github='' cname='' email='' email_in=profile key='' layer='' orgs=''
+  local default='' optional=0 register=0 install=1 dry=0 f d gh suggest_dir root last=''
+  local -a forges=() EXISTING_IDS=() EXISTING_DIRS=() layers=()
+  while (($#)); do
+    case $1 in
+      --name) name=${2?--name needs a value} && shift ;;
+      --id) id=${2?--id needs a value} && shift ;;
+      --dir) dir=${2?--dir needs a value} && shift ;;
+      --forge) forges+=("${2?--forge needs a value}") && shift ;;
+      --github) github=${2?--github needs a value} && shift ;;
+      --org) orgs+=" ${2?--org needs a value}" && shift ;;
+      --commit-name) cname=${2?--commit-name needs a value} && shift ;;
+      --email) email=${2?--email needs a value} && shift ;;
+      --email-in) email_in=${2?--email-in needs a value} && shift ;;
+      --default) default=yes ;;
+      --tagged) default=no ;;
+      --key) key=${2?--key needs a value} && shift ;;
+      --passphrase-optional) optional=1 ;;
+      --layer) layer=${2?--layer needs a value} && shift ;;
+      --register) register=1 ;;
+      --no-install) install=0 ;;
+      --yes) YES=1 ;;
+      --dry-run) dry=1 ;;
+      *) die2 "identity add: unknown option '$1' (see dotfiles --help)" ;;
+    esac
+    shift
+  done
+  [[ $email_in == profile || $email_in == local ]] || die2 "--email-in must be 'profile' or 'local'"
+
+  # Where to write: your own layer (the last), or the one named.
+  mapfile -t layers < <(profile_dirs)
+  ((${#layers[@]})) || die "no profile layer"
+  if [[ -n $layer ]]; then
+    layer=$(cd -- "$(expand "$layer")" 2>/dev/null && pwd -P) || die "--layer: not a directory"
+    [[ " ${layers[*]} " == *" $layer "* ]] || die "--layer $layer is not in PROFILE_PATH"
+  else
+    layer=${layers[-1]}
+  fi
+  [[ -w $layer ]] || die "cannot write to the profile layer $(tildify "$layer")"
+
+  # What exists: ids, directories, a default identity, the last directory used.
+  local has_default=0
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    EXISTING_IDS+=("$(basename "$f" .conf)")
+    mapfile -t -O "${#EXISTING_DIRS[@]}" EXISTING_DIRS < <(reg_all "$f" dir)
+    [[ -n $(reg "$f" tag) ]] || has_default=1
+    [[ -z $last || $f -nt $last ]] && last=$f
+  done < <(identity_files)
+
+  echo "New identity — in $(tildify "$layer")" >&2
+  ask name "What is this identity? (a name: you, a client, a project)" '' chk_name --name
+  ask id "Short id" "$(slug "$name")" chk_id --id
+  # The directory: next to the last identity's, else under the workspace root.
+  root=$(profile_workspace_root)
+  if [[ -n $last ]]; then
+    d=$(reg "$last" dir | head -n1)
+    suggest_dir=${d%/*}/$id
+  else
+    suggest_dir=$root/$id
+  fi
+  ask dir "Directory (repositories inside it use this identity)" "$suggest_dir" chk_dir --dir
+  ((${#forges[@]})) || forges=(github.com)
+  local pinned
+  pinned=$(mktemp)
+  profile_pinned >"$pinned"
+  for d in "${forges[@]}"; do
+    valid_hostname "$d" || die2 "--forge '$d' is not a hostname"
+    ssh-keygen -F "$d" -f "$pinned" >/dev/null 2>&1 \
+      || die "forge '$d' has no pinned host key: pin it first (docs/ssh-git.md#pin-a-forge)"
+  done
+  rm -f "$pinned"
+
+  gh=$(real_gh || true)
+  if [[ " ${forges[*]} " == *" github.com "* ]]; then
+    ask_opt github "GitHub account in that directory (login; empty: none)" '' chk_login --github
+  fi
+  # Facts from the account, when gh is logged in to it (nothing is guessed).
+  local gh_name='' gh_id='' tok=''
+  if [[ -n $github && -n $gh ]] && tok=$("$gh" auth token --hostname github.com --user "$github" 2>/dev/null) && [[ -n $tok ]]; then
+    gh_name=$(GH_TOKEN=$tok "$gh" api "users/$github" -q '.name // ""' 2>/dev/null || true)
+    gh_id=$(GH_TOKEN=$tok "$gh" api "users/$github" -q '.id' 2>/dev/null || true)
+  fi
+  ask cname "Name in commits" "${gh_name:-$name}" chk_name --commit-name
+  ask email "Commit e-mail" "${gh_id:+$gh_id+$github@users.noreply.github.com}" chk_email --email
+  ask_opt orgs "Organisations whose https:// URLs should become SSH (space-separated; empty: none)" '' chk_orgs --org
+  if [[ -z $default ]]; then
+    if ((has_default)); then
+      default=no
+    elif yes_no "Make it the default identity (used by a plain 'ssh ${forges[0]}' outside identity directories)?" "$(if ((${#EXISTING_IDS[@]})); then echo n; else echo y; fi)"; then
+      default=yes
+    else
+      default=no
+    fi
+  fi
+  [[ $default == no ]] || ((!has_default)) || die "there is a default identity already; use --tagged"
+  ask key "SSH key file in ~/.ssh" "id_ed25519_$id" chk_key --key
+
+  # The file, exactly as it will be written.
+  local tmp
+  tmp=$(mktemp)
+  {
+    # shellcheck disable=SC2016  # backticks are text in the file header
+    printf '# %s — written by `dotfiles identity add`. Format: ADR 0035.\n' "$name"
+    printf '[identity]\n'
+  } >"$tmp"
+  git config -f "$tmp" identity.dir "$dir"
+  [[ $default == yes ]] || git config -f "$tmp" identity.tag "$id"
+  git config -f "$tmp" identity.name "$cname"
+  git config -f "$tmp" identity.key "$key"
+  if ((optional)); then git config -f "$tmp" identity.passphrase optional; else git config -f "$tmp" identity.passphrase required; fi
+  for d in "${forges[@]}"; do git config -f "$tmp" --add identity.forge "$d"; done
+  [[ -z $github ]] || git config -f "$tmp" identity.github "$github"
+  for d in $orgs; do git config -f "$tmp" --add identity.org "$d"; done
+  [[ $email_in == local ]] || git config -f "$tmp" identity.email "$email"
+
+  echo >&2
+  echo "  $(tildify "$layer")/identity/$id.conf:" >&2
+  sed 's/^/    /' "$tmp" >&2
+  [[ $email_in == profile ]] || echo "  $(email_var "$id")=$email → $(tildify "$DOTFILES_LOCAL_ENV")" >&2
+  local repos
+  # (a directory that does not exist yet has no repositories: not an error)
+  repos=$({ find "$(expand "$dir")" -maxdepth 3 -name .git -type d 2>/dev/null || true; } | wc -l)
+  ((repos == 0)) || echo "  ${C_YLW}note:${C_OFF} $repos existing repositor$( ((repos == 1)) && echo y || echo ies) under $(tildify "$(expand "$dir")") will commit as this identity" >&2
+  if ((dry)); then
+    rm -f "$tmp"
+    return 0
+  fi
+  yes_no "Write it?" y || {
+    rm -f "$tmp"
+    die "nothing written"
+  }
+
+  # Write, then let the engine validate it against every other layer; undo on refusal.
+  local dst=$layer/identity/$id.conf out
+  mkdir -p "$layer/identity"
+  [[ ! -e $dst ]] || die "$(tildify "$dst") exists already"
+  mv -f -- "$tmp" "$dst"
+  chmod 644 "$dst"
+  if [[ $email_in == local ]]; then
+    _local_env_append "$(email_var "$id")" "$email"
+  fi
+  if ! out=$(PROFILE_PATH=${PROFILE_PATH:-} "$DOTFILES/install" --dry-run identity 2>&1); then
+    rm -f -- "$dst"
+    printf '%s\n' "$out" >&2
+    die "the engine refused this identity; nothing kept"
+  fi
+  log_ok "written: $(tildify "$dst")"
+
+  # The key: use an existing one (it must be encrypted unless optional), or create it.
+  local k=$HOME/.ssh/$key
+  if [[ -e $k ]]; then
+    if ((!optional)) && ssh-keygen -y -P '' -f "$k" >/dev/null 2>&1; then
+      log_warn "$(tildify "$k") has no passphrase: add one before ./doctor — ssh-keygen -p -a 100 -f $(tildify "$k")"
+    fi
+  elif ((YES)) || [[ ! -t 0 ]]; then
+    log_warn "no key $(tildify "$k") yet: create it in a terminal — ssh-keygen -t ed25519 -a 100 -C '$email' -f $(tildify "$k")"
+  else
+    echo "  Creating $(tildify "$k") — choose a passphrase (required by the passphrase policy):" >&2
+    SSH_ASKPASS_REQUIRE=never ssh-keygen -t ed25519 -a 100 -C "$email" -f "$k" </dev/tty >/dev/tty
+    if ((!optional)) && ssh-keygen -y -P '' -f "$k" >/dev/null 2>&1; then
+      log_warn "the new key has NO passphrase: ssh-keygen -p -a 100 -f $(tildify "$k")"
+    fi
+  fi
+
+  ((install)) && "$DOTFILES/install" identity
+
+  # Register the key with the GitHub account, for pushing and for Verified signatures.
+  if [[ -n $github && -e $k.pub ]] && { ((register)) || { ((!YES)) && yes_no "Add the key to GitHub account $github (authentication + signing)?" y; }; }; then
+    [[ -n $gh && -n $tok ]] || die "gh is not logged in to $github: gh auth login --hostname github.com, then dotfiles identity add again with --register"
+    local t title
+    title="$(hostname -s 2>/dev/null || echo machine) $id"
+    for t in authentication signing; do
+      if GH_TOKEN=$tok "$gh" ssh-key add "$k.pub" --type "$t" --title "$title" >/dev/null 2>&1; then
+        log_ok "GitHub $github: $t key added"
+      else
+        log_warn "GitHub $github: adding the $t key failed (already there? token scope?) — gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key"
+      fi
+    done
+  fi
+  echo "Next: ./doctor --online --sign (in $(tildify "$DOTFILES"))" >&2
+}
+
+# --- identity list --------------------------------------------------------------------
+identity_list() {
+  local f id k email src keyst
+  printf '%-14s %-9s %-34s %-16s %-10s %s\n' ID ROUTE DIRECTORIES GITHUB EMAIL KEY
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    id=$(basename "$f" .conf)
+    k=$HOME/.ssh/$(reg "$f" key)
+    if [[ ! -e $k ]]; then
+      keyst="missing"
+    elif ssh-keygen -y -P '' -f "$k" >/dev/null 2>&1; then
+      keyst="UNENCRYPTED"
+    else
+      keyst="ok"
+    fi
+    email=$(email_var "$id")
+    if [[ -n ${!email:-} ]]; then src=local.env; elif [[ -n $(reg "$f" email) ]]; then src=profile; else src=missing; fi
+    printf '%-14s %-9s %-34s %-16s %-10s %s\n' "$id" "$(if [[ -n $(reg "$f" tag) ]]; then echo "tag"; else echo "default"; fi)" \
+      "$(reg_all "$f" dir | paste -sd,)" "$(reg "$f" github)" "$src" "$(reg "$f" key) ($keyst)"
+  done < <(identity_files)
+}
+
+# --- identity remove ------------------------------------------------------------------
+identity_remove() {
+  local id='' f='' f2 email pub hist=$HOME/.config/git/allowed_signers.history line
+  while (($#)); do
+    case $1 in
+      --yes) YES=1 ;;
+      -*) die2 "identity remove: unknown option '$1'" ;;
+      *) id=$1 ;;
+    esac
+    shift
+  done
+  [[ -n $id ]] || die2 "identity remove: which id? (dotfiles identity list)"
+  while IFS= read -r f2; do [[ $(basename "$f2" .conf) == "$id" ]] && f=$f2; done < <(identity_files)
+  [[ -n $f ]] || die "no identity '$id' (dotfiles identity list)"
+  [[ -w $f ]] || die "$(tildify "$f") is not yours to change (an organisation's layer?)"
+  echo "Remove identity '$id' ($(tildify "$f"))? Its directories, keys and repositories stay; its generated config goes." >&2
+  ((YES)) || yes_no "Remove it?" n || die "nothing removed" # --yes is the confirmation
+
+  # Commits it signed must stay Verified locally: keep its key as a retired signer.
+  email=$(git config -f "$HOME/.config/git/identity/$id.gitconfig" --get user.email 2>/dev/null || true)
+  pub=$HOME/.ssh/$(reg "$f" key).pub
+  if [[ -n $email && -r $pub ]]; then
+    line="$email namespaces=\"git\",valid-before=\"$(date -u +%Y%m%d%H%M%SZ)\" $(cut -d' ' -f1,2 "$pub")"
+    mkdir -p "$(dirname "$hist")"
+    grep -qxF -- "$line" "$hist" 2>/dev/null || printf '%s\n' "$line" >>"$hist"
+    log_ok "retired signer kept: $(tildify "$hist")"
+  else
+    log_warn "could not keep its signer (no e-mail or public key): its old signatures will show as unverified here"
+  fi
+  rm -f -- "$f"
+  log_ok "removed $(tildify "$f")"
+  "$DOTFILES/install" identity
+  echo "Left for you: remove the key from its accounts (GitHub → Settings → SSH and GPG keys) once nothing needs it." >&2
+}
+
+case ${1:-} in
+  install | doctor | restore)
+    cmd=$1
+    shift
+    exec "$DOTFILES/$cmd" "$@"
+    ;;
+  version | --version) dotfiles_version ;;
+  identity)
+    shift
+    load_local_env
+    case ${1:-} in
+      add) shift && identity_add "$@" ;;
+      list) identity_list ;;
+      remove) shift && identity_remove "$@" ;;
+      *) die2 "dotfiles identity add|list|remove (see dotfiles --help)" ;;
+    esac
+    ;;
+  -h | --help | help | "") usage ;;
+  *) die2 "unknown command '$1' (see dotfiles --help)" ;;
+esac

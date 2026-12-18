@@ -28,6 +28,7 @@ sudo apt install -y $(./install --deps)   # packages the modules use
 ./install --list | --deps         # modules and their packages
 ./doctor  [--sign] [--online] [--no-systemd] [--json] [--version] [module...]
 ./restore --list | [-n] <run>     # undo an install
+dotfiles identity add | list | remove <id>   # identities by questions (or flags)
 age-env   init | edit [file] | recipients [file]
 make check                        # lint + all tests: required before every commit (check-fast: pre-push)
 make release / make publish       # cut a release (version from CHANGELOG.md), then publish it
@@ -39,6 +40,7 @@ make release / make publish       # cut a release (version from CHANGELOG.md), t
 | `./install --check` | Exits 1 if anything on this machine differs from the repo (drift). |
 | `./restore` | Puts back every file an install run replaced. What is there now is backed up first, so a restore can itself be undone. The newest 20 runs are kept. |
 | `./doctor` | Runs `install --check`, then every module's invariant checks. `--online` authenticates against the forges and checks the `gh` logins. `--sign` makes a signed test commit per identity. `--json` prints one machine-readable report on stdout ([schema](docs/healthcheck.md#machine-readable-report-fleets)). Exit 0: nothing failed. |
+| `dotfiles` | One command on your `PATH` for the engine (`dotfiles install`, `doctor`, `restore`, `version`) and for identities: `identity add` asks for a name and an e-mail and derives the rest, `list`, `remove` (keeps old signatures verifiable) ([ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)). |
 | `age-env` | Creates your age identity and edits encrypted `.env.age` files; the plaintext exists only in memory, and only while you edit ([secrets.md](docs/secrets.md)). |
 
 Only one `./install` or `./restore` runs at a time; `--check`, `--dry-run` and the doctor wait for it.
