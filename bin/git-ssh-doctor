@@ -11,32 +11,16 @@
 # directory — includeIf only applies there — and removed on exit; --sign
 # commits only into them. Exit 0 = no FAIL.
 # shellcheck disable=SC2088  # messages print literal "~/…" paths on purpose
+
+# No errexit: a doctor goes on after a failed check, and reports them all.
+# Each section is one check_* function, run in order by main (last line);
+# what one section learns for the next is in the globals declared below.
 set -uo pipefail
 
 DOTFILES=${DOTFILES:-$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)}
 PIN_GITHUB=SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
 PIN_GITLAB=SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8
 PINNED=$HOME/.ssh/known_hosts.pinned
-
-SIGN=0 ONLINE=0
-for a; do
-  case $a in
-    --sign) SIGN=1 ;;
-    --online) ONLINE=1 ;;
-    -h | --help)
-      awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
-      exit 0
-      ;;
-    *)
-      echo "unknown argument: $a" >&2
-      exit 2
-      ;;
-  esac
-done
-
-# Tests point ssh at an isolated config; real runs use the default path.
-SSHF=()
-[[ -n ${SSH_CONFIG:-} ]] && SSHF=(-F "$SSH_CONFIG")
 # shellcheck source=../lib/check.sh
 source "$DOTFILES/lib/check.sh"
 # shellcheck source=../lib/log.sh
@@ -45,11 +29,20 @@ source "$DOTFILES/lib/log.sh"
 source "$DOTFILES/lib/validate.sh"
 # shellcheck source=../lib/profile.sh
 source "$DOTFILES/lib/profile.sh"
-# The registry and key policy come from every profile layer (ADR 0026).
-declare -A REG=()
-profile_list REG_FILES 'identity/*.conf'
-for f in "${REG_FILES[@]}"; do REG[$(basename "$f" .conf)]=$f; done
-profile_list KEYS_CONFS 'ssh/keys.conf'
+
+# ─── State shared between sections ────────────────────────────────────────
+SIGN=0 ONLINE=0
+SSHF=()           # tests point ssh at an isolated config (-F); real runs use the default
+declare -A REG=() # identity id → its profile file (every layer, ADR 0026)
+REG_FILES=() KEYS_CONFS=()
+TMP='' PROBES=()         # scratch, and the probe repositories: removed on exit
+AS=''                    # the allowed signers file (Git — global)
+GH_REAL='' GH_WRAPPER='' # the real gh, and the wrapper when it is in place (GitHub CLI)
+IDS=()                   # "dir|file", one row per includeIf (discovered)
+ALL_FORGES=()            # every forge of every identity
+TAGGED=()                # "tag|forge forge…" per tagged identity
+
+# ─── Helpers ──────────────────────────────────────────────────────────────
 reg() { printf '%s' "${REG[$1]:-/nonexistent}"; }
 expand() {
   local p=$1
@@ -57,10 +50,24 @@ expand() {
   printf '%s' "$p"
 }
 vge() { printf '%s\n%s\n' "$2" "$1" | sort -V -C; }
-
-TMP=$(mktemp -d)
-PROBES=()
-trap 'rm -rf "$TMP" "${PROBES[@]}"' EXIT
+mode() { stat -c %a "$1" 2>/dev/null; }
+# The effective git config outside any repository (see check_git_global).
+gg() { GIT_CEILING_DIRECTORIES=$TMP git -C "$TMP/norepo" config --includes "$@" 2>/dev/null; }
+# forges_of <id> — the identity's forges; github.com when it names none.
+forges_of() {
+  local -a f
+  mapfile -t f < <(git config -f "$(reg "$1")" --get-all identity.forge 2>/dev/null)
+  ((${#f[@]})) || f=(github.com)
+  printf '%s\n' "${f[@]}"
+}
+# tag_of <core.sshCommand> — the routing tag after -P; empty for the default route.
+tag_of() { sed -nE 's/(^|.*[[:space:]])-P[[:space:]]*([^[:space:]]+).*/\2/p' <<<"$1"; }
+# gh_explain <dir> <gh args…> — what the gh wrapper would do there, without doing it.
+gh_explain() {
+  local d=$1
+  shift
+  (cd "$d" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST DOTFILES_GH_EXPLAIN=1 "$GH_WRAPPER" "$@")
+}
 
 sshg() { ssh "${SSHF[@]}" -G "$@" 2>/dev/null; }
 sshopt() {
@@ -85,15 +92,47 @@ expect_keys() {
   else fail "ssh $* → '${got:-∅}', expected '${want:-∅}'"; fi
 }
 
-# ═══ Environment ══════════════════════════════════════════════════════════
-sec "Environment"
-printf 'Match tagged x\n' >"$TMP/tag.conf"
-ok "OpenSSH supports Tag / Match tagged ($(ssh -V 2>&1 | cut -d, -f1))" ssh -F "$TMP/tag.conf" -G localhost
-gv=$(git version | awk '{print $3}')
-ok "git >= 2.36 ($gv)" vge "$gv" 2.36
+parse_args() {
+  local a
+  for a; do
+    case $a in
+      --sign) SIGN=1 ;;
+      --online) ONLINE=1 ;;
+      -h | --help)
+        awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
+        exit 0
+        ;;
+      *)
+        echo "unknown argument: $a" >&2
+        exit 2
+        ;;
+    esac
+  done
+}
 
-# Ubuntu enables several agents that race to set SSH_AUTH_SOCK (ADR 0008).
-if [[ -z ${DOCTOR_SKIP_AGENT:-} ]]; then
+setup() {
+  local f
+  [[ -n ${SSH_CONFIG:-} ]] && SSHF=(-F "$SSH_CONFIG")
+  # The registry and key policy come from every profile layer (ADR 0026).
+  profile_list REG_FILES 'identity/*.conf'
+  for f in "${REG_FILES[@]}"; do REG[$(basename "$f" .conf)]=$f; done
+  profile_list KEYS_CONFS 'ssh/keys.conf'
+  TMP=$(mktemp -d)
+  trap 'rm -rf "$TMP" "${PROBES[@]}"' EXIT
+  mkdir -p "$TMP/norepo"
+}
+
+# ═══ Environment ══════════════════════════════════════════════════════════
+check_environment() {
+  local gv gcr_sock
+  sec "Environment"
+  printf 'Match tagged x\n' >"$TMP/tag.conf"
+  ok "OpenSSH supports Tag / Match tagged ($(ssh -V 2>&1 | cut -d, -f1))" ssh -F "$TMP/tag.conf" -G localhost
+  gv=$(git version | awk '{print $3}')
+  ok "git >= 2.36 ($gv)" vge "$gv" 2.36
+
+  # Ubuntu enables several agents that race to set SSH_AUTH_SOCK (ADR 0008).
+  [[ -z ${DOCTOR_SKIP_AGENT:-} ]] || return 0
   gcr_sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/ssh
   if [[ -z ${SSH_AUTH_SOCK:-} ]]; then
     warn "SSH_AUTH_SOCK is empty — no agent; passphrase keys will prompt every time"
@@ -109,123 +148,132 @@ if [[ -z ${DOCTOR_SKIP_AGENT:-} ]]; then
   if [[ -n $(gpgconf --list-options gpg-agent 2>/dev/null | awk -F: '/^enable-ssh-support:/{print $10}') ]]; then
     warn "gpg-agent has enable-ssh-support — a third agent racing for SSH_AUTH_SOCK"
   fi
-fi
+}
 
 # ═══ Files & permissions ══════════════════════════════════════════════════
-sec "Files & permissions"
-mode() { stat -c %a "$1" 2>/dev/null; }
-ok "~/.ssh is 700" test "$(mode "$HOME/.ssh")" = 700
-# Must be a regular file: through a symlink into a umask-002 checkout ssh would
-# see a group-writable file and refuse it (ADR 0006).
-ok "~/.ssh/config is a regular file, 600" \
-  test -f "$HOME/.ssh/config" -a ! -L "$HOME/.ssh/config" -a "$(mode "$HOME/.ssh/config")" = 600
+check_files() {
+  local f k n enc
+  local -a required=()
+  sec "Files & permissions"
+  ok "~/.ssh is 700" test "$(mode "$HOME/.ssh")" = 700
+  # Must be a regular file: through a symlink into a umask-002 checkout ssh would
+  # see a group-writable file and refuse it (ADR 0006).
+  ok "~/.ssh/config is a regular file, 600" \
+    test -f "$HOME/.ssh/config" -a ! -L "$HOME/.ssh/config" -a "$(mode "$HOME/.ssh/config")" = 600
 
-# Passphrase policy: every identity key unless its file says `passphrase =
-# optional` (absent means required: fail closed, ADR 0035), plus the layers'
-# ssh/keys.conf.
-REQUIRED=()
-for f in "${REG_FILES[@]}"; do
-  [[ $(git config -f "$f" --get identity.passphrase) == optional ]] \
-    || REQUIRED+=("$(git config -f "$f" --get identity.key)")
-done
-for f in "${KEYS_CONFS[@]}"; do
-  while read -r k _; do
-    k=${k#key.}
-    REQUIRED+=("${k%.passphrase}")
-  done < <(git config -f "$f" --get-regexp '^key\..*\.passphrase$' required)
-done
-for k in "$HOME"/.ssh/id_*; do
-  [[ -f $k && $k != *.pub && $k != *.old ]] || continue
-  n=$(basename "$k")
-  ok "$n is 600" test "$(mode "$k")" = 600
-  [[ -f $k.pub && $(mode "$k.pub") != 644 ]] && warn "$n.pub is $(mode "$k.pub"), expected 644"
-  if SSH_ASKPASS_REQUIRE=never ssh-keygen -y -P '' -f "$k" </dev/null >/dev/null 2>&1; then
-    enc=no
-  else enc=yes; fi
-  if [[ " ${REQUIRED[*]} " == *" $n "* ]]; then
-    if [[ $enc == yes ]]; then pass "$n has a passphrase (required)"; else
-      fail "$n has NO passphrase — policy requires one (docs/ssh-git.md, pitfall 'ssh-keygen')"
-    fi
-  else info "$n: passphrase=$enc"; fi
-done
+  # Passphrase policy: every identity key unless its file says `passphrase =
+  # optional` (absent means required: fail closed, ADR 0035), plus the layers'
+  # ssh/keys.conf.
+  for f in "${REG_FILES[@]}"; do
+    [[ $(git config -f "$f" --get identity.passphrase) == optional ]] \
+      || required+=("$(git config -f "$f" --get identity.key)")
+  done
+  for f in "${KEYS_CONFS[@]}"; do
+    while read -r k _; do
+      k=${k#key.}
+      required+=("${k%.passphrase}")
+    done < <(git config -f "$f" --get-regexp '^key\..*\.passphrase$' required)
+  done
+  for k in "$HOME"/.ssh/id_*; do
+    [[ -f $k && $k != *.pub && $k != *.old ]] || continue
+    n=$(basename "$k")
+    ok "$n is 600" test "$(mode "$k")" = 600
+    [[ -f $k.pub && $(mode "$k.pub") != 644 ]] && warn "$n.pub is $(mode "$k.pub"), expected 644"
+    if SSH_ASKPASS_REQUIRE=never ssh-keygen -y -P '' -f "$k" </dev/null >/dev/null 2>&1; then
+      enc=no
+    else enc=yes; fi
+    if [[ " ${required[*]} " == *" $n "* ]]; then
+      if [[ $enc == yes ]]; then pass "$n has a passphrase (required)"; else
+        fail "$n has NO passphrase — policy requires one (docs/ssh-git.md, pitfall 'ssh-keygen')"
+      fi
+    else info "$n: passphrase=$enc"; fi
+  done
+}
 
 # ═══ Git — global ═════════════════════════════════════════════════════════
-sec "Git — global (fail-closed)"
-# Read the EFFECTIVE config (system + ~/.config/git/config + ~/.gitconfig),
-# outside any repository. NOT `git config --global`: once ~/.gitconfig exists,
-# --global reads only that file and silently ignores the XDG file (git 2.53).
-mkdir -p "$TMP/norepo"
-gg() { GIT_CEILING_DIRECTORIES=$TMP git -C "$TMP/norepo" config --includes "$@" 2>/dev/null; }
-ok "no global user.email" test -z "$(gg --get user.email)"
-ok "user.useConfigOnly = true" test "$(gg --type=bool --get user.useConfigOnly)" = true
-ok "gpg.format = ssh, commit.gpgsign = true" \
-  test "$(gg --get gpg.format)/$(gg --type=bool --get commit.gpgsign)" = ssh/true
-AS=$(expand "$(gg --get gpg.ssh.allowedSignersFile)")
-ok "allowed signers file exists ($AS)" test -r "$AS"
-[[ -n $(gg --get core.fsmonitor) ]] && warn "core.fsmonitor is set — it does nothing on Linux"
-git init -q "$TMP/outside"
-if git -C "$TMP/outside" -c commit.gpgsign=false commit -q --allow-empty -m probe >/dev/null 2>&1; then
-  fail "a repo OUTSIDE every identity dir can commit → identity leaks (GIT_AUTHOR_* set?)"
-else pass "a repo outside every identity dir cannot commit"; fi
+# Reads the EFFECTIVE config (system + ~/.config/git/config + ~/.gitconfig),
+# outside any repository (gg). NOT `git config --global`: once ~/.gitconfig
+# exists, --global reads only that file and silently ignores the XDG file (git 2.53).
+check_git_global() {
+  sec "Git — global (fail-closed)"
+  ok "no global user.email" test -z "$(gg --get user.email)"
+  ok "user.useConfigOnly = true" test "$(gg --type=bool --get user.useConfigOnly)" = true
+  ok "gpg.format = ssh, commit.gpgsign = true" \
+    test "$(gg --get gpg.format)/$(gg --type=bool --get commit.gpgsign)" = ssh/true
+  AS=$(expand "$(gg --get gpg.ssh.allowedSignersFile)")
+  ok "allowed signers file exists ($AS)" test -r "$AS"
+  [[ -n $(gg --get core.fsmonitor) ]] && warn "core.fsmonitor is set — it does nothing on Linux"
+  git init -q "$TMP/outside"
+  if git -C "$TMP/outside" -c commit.gpgsign=false commit -q --allow-empty -m probe >/dev/null 2>&1; then
+    fail "a repo OUTSIDE every identity dir can commit → identity leaks (GIT_AUTHOR_* set?)"
+  else pass "a repo outside every identity dir cannot commit"; fi
+}
 
 # ═══ GitHub CLI ═══════════════════════════════════════════════════════════
 # gh follows the directory's identity through ~/.local/bin/gh (bin/gh-identity).
-sec "GitHub CLI (gh)"
-GH_WRAPPER=$HOME/.local/bin/gh GH_REAL=
-for d in /usr/local/bin /usr/bin /bin /snap/bin; do [[ -x $d/gh ]] && GH_REAL=$d/gh && break; done
-if [[ -z $GH_REAL ]]; then
-  GH_WRAPPER=
-  info "gh not installed — skipped"
-elif [[ $(readlink -f "$GH_WRAPPER" 2>/dev/null) == "$(readlink -f "$DOTFILES/bin/gh-identity")" ]]; then
+check_gh() {
+  local d r wrapper=$HOME/.local/bin/gh self
+  self=$(readlink -f "$DOTFILES/bin/gh-identity")
+  sec "GitHub CLI (gh)"
+  for d in /usr/local/bin /usr/bin /bin /snap/bin; do [[ -x $d/gh ]] && GH_REAL=$d/gh && break; done
+  if [[ -z $GH_REAL ]]; then
+    info "gh not installed — skipped"
+    return 0
+  fi
+  if [[ $(readlink -f "$wrapper" 2>/dev/null) != "$self" ]]; then
+    fail "gh is installed but ~/.local/bin/gh is not the wrapper — run ./install identity"
+    return 0
+  fi
+  GH_WRAPPER=$wrapper
   pass "~/.local/bin/gh is the per-directory wrapper (real gh: $GH_REAL)"
   # What a shell actually runs: the wrapper must come first on PATH.
   if command -v zsh >/dev/null; then
     r=$(env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin zsh -c 'whence -p gh' 2>/dev/null </dev/null)
-    if [[ $(readlink -f "$r") == "$(readlink -f "$DOTFILES/bin/gh-identity")" ]]; then
+    if [[ $(readlink -f "$r") == "$self" ]]; then
       pass "a shell's \`gh\` is the wrapper (~/.local/bin first on PATH)"
     else
       fail "a shell runs '$r' for gh, not the wrapper — ~/.local/bin must precede it on PATH"
     fi
   fi
-  r=$(cd "$TMP/norepo" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST DOTFILES_GH_EXPLAIN=1 "$GH_WRAPPER" repo list)
+  r=$(gh_explain "$TMP/norepo" repo list)
   if [[ $r == passthrough:* ]]; then pass "outside identity dirs gh uses its active account"; else fail "outside identity dirs: $r"; fi
-else
-  GH_WRAPPER=
-  fail "gh is installed but ~/.local/bin/gh is not the wrapper — run ./install identity"
-fi
+}
 
 # ═══ Identities (discovered from includeIf) ═══════════════════════════════
-IDS=()        # "dir|file", one row per includeIf
-ALL_FORGES=() # every forge of every identity
-TAGGED=()     # "tag|forge forge…" per tagged identity
-while read -r key val; do
-  cond=${key#includeif.}
-  cond=${cond%.path}
-  [[ $cond == gitdir:* ]] || continue
-  pat=${cond#gitdir:}
-  if [[ $pat != */ ]]; then
-    fail "includeIf \"$cond\" has no trailing / → it matches no repository"
-    continue
-  fi
-  IDS+=("$(expand "$pat")|$(expand "$val")")
-done < <(gg --get-regexp '^includeif\..*\.path$')
-((${#IDS[@]})) || fail "no includeIf gitdir: found in the global git config"
+discover_identities() {
+  local key val cond pat
+  while read -r key val; do
+    cond=${key#includeif.}
+    cond=${cond%.path}
+    [[ $cond == gitdir:* ]] || continue
+    pat=${cond#gitdir:}
+    if [[ $pat != */ ]]; then
+      fail "includeIf \"$cond\" has no trailing / → it matches no repository"
+      continue
+    fi
+    IDS+=("$(expand "$pat")|$(expand "$val")")
+  done < <(gg --get-regexp '^includeif\..*\.path$')
+  ((${#IDS[@]})) || fail "no includeIf gitdir: found in the global git config"
+}
 
-for row in "${IDS[@]}"; do
-  IFS='|' read -r dir file <<<"$row"
+# check_identity <dir> <file> — a probe repository in <dir> must resolve to
+# exactly the identity in <file>: e-mail, gh account, SSH route and key,
+# signer, URL rewrites; with --sign, a signed commit.
+check_identity() {
+  local dir=$1 file=$2 id p email want_email want_gh want_sc sc sk priv kname blob tag fg k v base got u r
+  local -a forges
   id=$(basename "$file" .gitconfig)
   sec "Identity '$id'  ${D}${dir/#"$HOME"/\~}${N}"
   [[ -r $file ]] || {
     fail "identity file not readable: $file"
-    continue
+    return 0
   }
   [[ -d $dir ]] || {
     fail "directory does not exist: $dir"
-    continue
+    return 0
   }
   [[ -n ${REG[$id]:-} ]] || warn "no profile entry identity/$id.conf (hand-made identity?)"
-  mapfile -t forges < <(git config -f "$(reg "$id")" --get-all identity.forge 2>/dev/null)
-  ((${#forges[@]})) || forges=(github.com)
+  mapfile -t forges < <(forges_of "$id")
   ALL_FORGES+=("${forges[@]}")
 
   p=$(mktemp -d "${dir%/}/.git-ssh-doctor.XXXXXX")
@@ -239,10 +287,10 @@ for row in "${IDS[@]}"; do
   email=$(gc --get user.email)
   if [[ -z $email ]]; then
     fail "includeIf did not load user.email"
-    continue
+    return 0
   elif [[ $email != "$want_email" ]]; then
     fail "a repo here resolves to '$email', not '$want_email' — another identity overrides this directory"
-    continue
+    return 0
   fi
   pass "a repo here gets this identity ($email)"
   ok "dotfiles.identity here is '$id' (shown by the prompt)" test "$(gc --get dotfiles.identity)" = "$id"
@@ -250,12 +298,12 @@ for row in "${IDS[@]}"; do
   if [[ -n $want_gh ]]; then
     ok "dotfiles.github here is '$want_gh'" test "$(gc --get dotfiles.github)" = "$want_gh"
     if [[ -n $GH_WRAPPER ]]; then
-      r=$(cd "$p" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST DOTFILES_GH_EXPLAIN=1 "$GH_WRAPPER" pr list)
+      r=$(gh_explain "$p" pr list)
       if [[ $r == "account: $want_gh "* ]]; then pass "gh in a repo here runs as $want_gh"; else fail "gh in a repo here: '$r', expected account $want_gh"; fi
       # Where redirection happens, `gh auth …` must still reach gh's own accounts.
-      r=$(cd "$p" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST DOTFILES_GH_EXPLAIN=1 "$GH_WRAPPER" auth status)
+      r=$(gh_explain "$p" auth status)
       if [[ $r == passthrough:* ]]; then pass "gh auth … here is not redirected"; else fail "gh auth is redirected here: $r"; fi
-      r=$(cd "$dir" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_HOST DOTFILES_GH_EXPLAIN=1 "$GH_WRAPPER" repo clone x)
+      r=$(gh_explain "$dir" repo clone x)
       if [[ $r == "account: $want_gh "* ]]; then pass "gh outside a repo here (gh repo clone) runs as $want_gh"; else fail "gh outside a repo here: '$r', expected account $want_gh"; fi
     fi
   else
@@ -274,7 +322,7 @@ for row in "${IDS[@]}"; do
   ok "allowed_signers: '$email' ↔ $kname" \
     awk -v e="$email" -v b="$blob" '$1==e && b!="" && index($0,b){f=1} END{exit !f}' "$AS"
 
-  tag=$(sed -nE 's/(^|.*[[:space:]])-P[[:space:]]*([^[:space:]]+).*/\2/p' <<<"$sc")
+  tag=$(tag_of "$sc")
   if [[ -z $tag ]]; then
     # The default identity must SET "ssh" explicitly: otherwise a default
     # directory nested in a tagged one would inherit the parent's tag and key.
@@ -318,102 +366,124 @@ for row in "${IDS[@]}"; do
       pass "signed + verified commit: $(git -C "$p" log -1 --format='%G? %GS')"
     else fail "sign/verify failed: $(head -c 200 "$TMP/err") $(git -C "$p" log -1 --format='%G? %GS' 2>/dev/null)"; fi
   fi
-done
-# Without identities, printf would still print one empty line: an empty forge.
-mapfile -t ALL_FORGES < <(printf '%s\n' "${ALL_FORGES[@]}" | grep -v '^$' | sort -u)
-((${#ALL_FORGES[@]})) || ALL_FORGES=(github.com)
+}
+
+check_identities() {
+  local row dir file
+  discover_identities
+  for row in "${IDS[@]}"; do
+    IFS='|' read -r dir file <<<"$row"
+    check_identity "$dir" "$file"
+  done
+  # Without identities, printf would still print one empty line: an empty forge.
+  mapfile -t ALL_FORGES < <(printf '%s\n' "${ALL_FORGES[@]}" | grep -v '^$' | sort -u)
+  ((${#ALL_FORGES[@]})) || ALL_FORGES=(github.com)
+}
 
 # ═══ SSH — every off-route path must fail closed ══════════════════════════
-sec "SSH — off-route paths must offer no key"
-# On EVERY forge: a mistyped tag, or a new alias that only sets HostName.
-for fg in "${ALL_FORGES[@]}"; do
-  expect_keys "" -P doctor-typo "$fg"
-  expect_keys "" -o HostName="$fg" doctor-new-alias
-done
-for row in "${TAGGED[@]}"; do
-  t=${row%%|*}
-  mine=" ${row#*|} "
-  expect_keys "" -P "$t" doctor-unknown-forge.invalid
+check_ssh_routes() {
+  local fg row t mine h io fa shk ukh hn k cm
+  local -a host_aliases
+  sec "SSH — off-route paths must offer no key"
+  # On EVERY forge: a mistyped tag, or a new alias that only sets HostName.
   for fg in "${ALL_FORGES[@]}"; do
-    [[ $mine == *" $fg "* ]] || expect_keys "" -P "$t" "$fg"
+    expect_keys "" -P doctor-typo "$fg"
+    expect_keys "" -o HostName="$fg" doctor-new-alias
   done
-done
-# A host that no block routes must not fall back to OpenSSH's default key
-# names (id_ed25519, id_rsa, …) even when such files exist (ADR 0023).
-if [[ $(sshg doctor-random-host | awk '$1 == "identityfile" { print $2 }') == none ]]; then
-  pass "unrouted hosts get no implicit default keys (IdentityFile none)"
-else
-  fail "unrouted hosts would be offered ~/.ssh/id_* default keys — Host * needs IdentityFile none"
-fi
-# Every other host in config.d — repo templates (40-*, SSH_HOSTS) and the
-# machine's own files (50-*…) — gets the same safe defaults (ADR 0021).
-mapfile -t host_aliases < <(for f in "$HOME"/.ssh/config.d/*.conf; do
-  case ${f##*/} in 10-forges.conf | 20-identity-*.conf) continue ;; *) ;; esac
-  [[ -r $f ]] && cat "$f"
-done | awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?!]/) print $i }' | sort -u)
-for h in "${ALL_FORGES[@]}" "${host_aliases[@]}" doctor-random-host; do
-  io=$(sshopt identitiesonly "$h")
-  fa=$(sshopt forwardagent "$h")
-  if [[ $io == yes && $fa == no ]]; then pass "$h: IdentitiesOnly=yes ForwardAgent=no"; else
-    fail "$h: IdentitiesOnly=$io ForwardAgent=$fa"
-  fi
-done
-if ((${#host_aliases[@]})); then
-  sec "SSH hosts (~/.ssh/config.d)"
-  for h in "${host_aliases[@]}"; do
-    shk=$(sshopt stricthostkeychecking "$h")
-    ukh=$(sshopt userknownhostsfile "$h")
-    hn=$(sshopt hostname "$h")
-    if [[ " ${ALL_FORGES[*]} " == *" $hn "* ]]; then
-      # An alias of a forge escapes `Match host <forge>`: no pinned keys (ADR 0023).
-      if [[ $shk == true && $ukh == "$PINNED" ]]; then pass "$h → forge $hn: pinned host keys only"; else
-        fail "$h is an alias of forge $hn but not pinned (StrictHostKeyChecking=$shk) — use ssh -P <tag> $hn instead of an alias"
-      fi
-    elif [[ $shk == false || $shk == no || $ukh == /dev/null* ]]; then
-      fail "$h: host key not verified (StrictHostKeyChecking=$shk, UserKnownHostsFile=$ukh) — open to impersonation"
-    else pass "$h: host key verified (StrictHostKeyChecking=$shk)"; fi
-    k=$(offered "$h")
-    if [[ -z $k ]]; then
-      fail "ssh $h offers no key: its IdentityFile does not exist (create it, see docs/ssh-hosts.md)"
-    elif [[ $k == *" "* ]]; then
-      fail "ssh $h offers several keys ($k): one key per host"
-    else pass "ssh $h → exactly one key ($k)"; fi
+  for row in "${TAGGED[@]}"; do
+    t=${row%%|*}
+    mine=" ${row#*|} "
+    expect_keys "" -P "$t" doctor-unknown-forge.invalid
+    for fg in "${ALL_FORGES[@]}"; do
+      [[ $mine == *" $fg "* ]] || expect_keys "" -P "$t" "$fg"
+    done
   done
-fi
-for fg in "${ALL_FORGES[@]}"; do
-  cm=$(sshopt controlmaster "$fg")
-  [[ $cm == false || $cm == no ]] || fail "ControlMaster enabled for $fg — identities would share %C sockets"
-done
-
-sec "Host keys (pinned, no TOFU)"
-fp() { ssh-keygen -l -F "$1" -f "$PINNED" 2>/dev/null | grep -qF "$2"; }
-for fg in "${ALL_FORGES[@]}"; do
-  n=$(ssh-keygen -F "$fg" -f "$PINNED" 2>/dev/null | grep -vc '^#')
-  if ((n > 0)); then pass "$fg: $n pinned host key(s)"; else
-    fail "$fg: no pinned host key — every connection will be refused (docs: Pin a forge)"
+  # A host that no block routes must not fall back to OpenSSH's default key
+  # names (id_ed25519, id_rsa, …) even when such files exist (ADR 0023).
+  if [[ $(sshg doctor-random-host | awk '$1 == "identityfile" { print $2 }') == none ]]; then
+    pass "unrouted hosts get no implicit default keys (IdentityFile none)"
+  else
+    fail "unrouted hosts would be offered ~/.ssh/id_* default keys — Host * needs IdentityFile none"
   fi
-  # `ssh-keygen -l -F` prints "<host> <TYPE> <fp>" (no parentheses, unlike -lf).
-  ssh-keygen -l -F "$fg" -f "$PINNED" 2>/dev/null | awk '$2 == "ED25519" {f = 1} END {exit !f}' \
-    || warn "$fg: no ED25519 host key pinned"
-  ok "$fg: StrictHostKeyChecking=yes, only the pinned file" \
-    test "$(sshopt stricthostkeychecking "$fg")|$(sshopt userknownhostsfile "$fg")" = "true|$PINNED"
-  case $fg in
-    github.com) ok "github.com ED25519 = GitHub's published fingerprint (${PIN_GITHUB:7:12}…)" fp github.com "$PIN_GITHUB" ;;
-    gitlab.com) ok "gitlab.com ED25519 = GitLab's published fingerprint (${PIN_GITLAB:7:12}…)" fp gitlab.com "$PIN_GITLAB" ;;
-    *) ;; # a self-hosted forge: pinned by hand after an out-of-band check
-  esac
-done
+  # Every other host in config.d — repo templates (40-*, SSH_HOSTS) and the
+  # machine's own files (50-*…) — gets the same safe defaults (ADR 0021).
+  mapfile -t host_aliases < <(for f in "$HOME"/.ssh/config.d/*.conf; do
+    case ${f##*/} in 10-forges.conf | 20-identity-*.conf) continue ;; *) ;; esac
+    [[ -r $f ]] && cat "$f"
+  done | awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?!]/) print $i }' | sort -u)
+  for h in "${ALL_FORGES[@]}" "${host_aliases[@]}" doctor-random-host; do
+    io=$(sshopt identitiesonly "$h")
+    fa=$(sshopt forwardagent "$h")
+    if [[ $io == yes && $fa == no ]]; then pass "$h: IdentitiesOnly=yes ForwardAgent=no"; else
+      fail "$h: IdentitiesOnly=$io ForwardAgent=$fa"
+    fi
+  done
+  if ((${#host_aliases[@]})); then
+    sec "SSH hosts (~/.ssh/config.d)"
+    for h in "${host_aliases[@]}"; do
+      shk=$(sshopt stricthostkeychecking "$h")
+      ukh=$(sshopt userknownhostsfile "$h")
+      hn=$(sshopt hostname "$h")
+      if [[ " ${ALL_FORGES[*]} " == *" $hn "* ]]; then
+        # An alias of a forge escapes `Match host <forge>`: no pinned keys (ADR 0023).
+        if [[ $shk == true && $ukh == "$PINNED" ]]; then pass "$h → forge $hn: pinned host keys only"; else
+          fail "$h is an alias of forge $hn but not pinned (StrictHostKeyChecking=$shk) — use ssh -P <tag> $hn instead of an alias"
+        fi
+      elif [[ $shk == false || $shk == no || $ukh == /dev/null* ]]; then
+        fail "$h: host key not verified (StrictHostKeyChecking=$shk, UserKnownHostsFile=$ukh) — open to impersonation"
+      else pass "$h: host key verified (StrictHostKeyChecking=$shk)"; fi
+      k=$(offered "$h")
+      if [[ -z $k ]]; then
+        fail "ssh $h offers no key: its IdentityFile does not exist (create it, see docs/ssh-hosts.md)"
+      elif [[ $k == *" "* ]]; then
+        fail "ssh $h offers several keys ($k): one key per host"
+      else pass "ssh $h → exactly one key ($k)"; fi
+    done
+  fi
+  for fg in "${ALL_FORGES[@]}"; do
+    cm=$(sshopt controlmaster "$fg")
+    [[ $cm == false || $cm == no ]] || fail "ControlMaster enabled for $fg — identities would share %C sockets"
+  done
+}
 
-# ═══ Agent ═══════════════════════════════════════════════════════════════
-sec "Agent"
-real=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/.ssh
-if [[ -z ${DOCTOR_SKIP_AGENT:-} && -S $real ]]; then
-  open=$(SSH_AUTH_SOCK=$real ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ')
-  info "keys actually unlocked (gcr backend): ${open:-(none)}"
-else info "skipped"; fi
+# ═══ Host keys ════════════════════════════════════════════════════════════
+check_host_keys() {
+  local fg n
+  fp() { ssh-keygen -l -F "$1" -f "$PINNED" 2>/dev/null | grep -qF "$2"; }
+  sec "Host keys (pinned, no TOFU)"
+  for fg in "${ALL_FORGES[@]}"; do
+    n=$(ssh-keygen -F "$fg" -f "$PINNED" 2>/dev/null | grep -vc '^#')
+    if ((n > 0)); then pass "$fg: $n pinned host key(s)"; else
+      fail "$fg: no pinned host key — every connection will be refused (docs: Pin a forge)"
+    fi
+    # `ssh-keygen -l -F` prints "<host> <TYPE> <fp>" (no parentheses, unlike -lf).
+    ssh-keygen -l -F "$fg" -f "$PINNED" 2>/dev/null | awk '$2 == "ED25519" {f = 1} END {exit !f}' \
+      || warn "$fg: no ED25519 host key pinned"
+    ok "$fg: StrictHostKeyChecking=yes, only the pinned file" \
+      test "$(sshopt stricthostkeychecking "$fg")|$(sshopt userknownhostsfile "$fg")" = "true|$PINNED"
+    case $fg in
+      github.com) ok "github.com ED25519 = GitHub's published fingerprint (${PIN_GITHUB:7:12}…)" fp github.com "$PIN_GITHUB" ;;
+      gitlab.com) ok "gitlab.com ED25519 = GitLab's published fingerprint (${PIN_GITLAB:7:12}…)" fp gitlab.com "$PIN_GITLAB" ;;
+      *) ;; # a self-hosted forge: pinned by hand after an out-of-band check
+    esac
+  done
+}
 
-# ═══ Online ══════════════════════════════════════════════════════════════
-if ((ONLINE)); then
+# ═══ Agent ════════════════════════════════════════════════════════════════
+check_agent() {
+  local real open
+  sec "Agent"
+  real=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/.ssh
+  if [[ -z ${DOCTOR_SKIP_AGENT:-} && -S $real ]]; then
+    open=$(SSH_AUTH_SOCK=$real ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ')
+    info "keys actually unlocked (gcr backend): ${open:-(none)}"
+  else info "skipped"; fi
+}
+
+# ═══ Online ═══════════════════════════════════════════════════════════════
+check_online() {
+  local login row file id t fg r
+  local -a forges
   sec "Online"
   if [[ -n $GH_REAL ]]; then
     while read -r login; do
@@ -430,13 +500,27 @@ if ((ONLINE)); then
   for row in "${IDS[@]}"; do
     file=${row#*|}
     id=$(basename "$file" .gitconfig)
-    t=$(git config -f "$file" --get core.sshCommand | sed -nE 's/.*-P[[:space:]]*([^[:space:]]+).*/\1/p')
-    mapfile -t forges < <(git config -f "$(reg "$id")" --get-all identity.forge 2>/dev/null)
+    t=$(tag_of "$(git config -f "$file" --get core.sshCommand)")
+    mapfile -t forges < <(forges_of "$id")
     for fg in "${forges[@]}"; do
       if [[ -n $t ]]; then r=$(hi -P "$t" "$fg"); else r=$(hi "$fg"); fi
       if [[ -n $r ]]; then pass "$id @ $fg → $r"; else fail "$id @ $fg → no authentication (key not registered / not unlocked?)"; fi
     done
   done
-fi
+}
 
-check_result
+main() {
+  parse_args "$@"
+  setup
+  check_environment
+  check_files
+  check_git_global
+  check_gh
+  check_identities
+  check_ssh_routes
+  check_host_keys
+  check_agent
+  ((ONLINE)) && check_online
+  check_result
+}
+main "$@"

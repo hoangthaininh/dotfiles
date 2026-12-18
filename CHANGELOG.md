@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 - Headless machines (servers, containers): `./install --deps --headless` leaves out the packages only a graphical session uses (`wl-clipboard`, `libnotify-bin`); modules declare them in `MODULE_DEPS_DESKTOP`. The bootstrap detects a headless machine (no display manager, no graphical session), says so, and installs accordingly; `--headless`/`--desktop` override it (ADR 0038).
 
+### Changed
+
+- `git-ssh-doctor` is organised as one function per section, run in order by `main`, with the state sections share declared in one place; its output is unchanged, line for line. New tests cover `--online`: each identity's route (tagged or not) and a failing authentication.
+
 ### Fixed
 
 - `use_age_env` / `use_sops_env`: a decrypted file that is not valid dotenv (an unquoted space, a stray quote) loaded nothing without saying why; it is now named as invalid, and still nothing loads.
