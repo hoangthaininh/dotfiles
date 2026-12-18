@@ -247,6 +247,26 @@ Prepare refuses unless: on main, nothing uncommitted, main == origin/main,
 and CI passed for that commit. It never pushes; --publish does, and only that.
 ```
 
+### `acceptance`
+
+Sets a release up as the README says, before it is published (maintainers).
+
+```text
+acceptance — set a release up exactly as the README tells a person to,
+before anyone can download it: the tag's own bootstrap, run through a pipe
+(bash <(…), as bash <(curl …) does), verifying the tag with the release keys
+EMBEDDED in it (no test hook for keys), in a throwaway $HOME; then the
+doctor must report no failure.
+
+Usage: tools/acceptance [TAG]   a signed release tag (default: the tag at HEAD)
+       tools/acceptance --head  the current commit, before releasing it: a
+                                throwaway clone, tagged and signed with your key
+
+make release runs it on the new tag, make publish again before pushing:
+a release that fails it is never published. Changes nothing outside a
+temporary directory: no sudo, no systemd, not your $HOME or your keys.
+```
+
 ## Modules
 
 `./install` and `./doctor` run them in this order when none is named. Packages are installed by the bootstrap or by hand (`sudo apt install -y $(./install --deps)`; `--headless` leaves out the desktop-only ones), never by `./install`.
@@ -278,8 +298,9 @@ and CI passed for that commit. It never pushes; --publish does, and only that.
 | `make test-fast` | Run every test but the slow ones (tests/run --fast) |
 | `make reference` | Regenerate docs/reference.md from the sources (tests/reference.test.sh checks it) |
 | `make coverage` | Line coverage of the engine (kcov), with a floor that only goes up |
-| `make release` | Prepare a release locally: version from CHANGELOG.md, signed commit + tag (tools/release) |
-| `make publish` | Push the prepared release and create the GitHub release (tools/release --publish) |
+| `make acceptance` | Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it |
+| `make release` | Prepare a release locally (signed commit + tag), then set it up as the README says (tools/acceptance) |
+| `make publish` | Re-run the acceptance test on the release tag, then push it; CI makes the GitHub release |
 | `make ci-lint` | CI job: shell + docs lint |
 | `make ci-test` | CI job: every test but mutation, under kcov (tests and coverage in one run) |
 | `make ci-mutation` | CI job: the mutation test |

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# acceptance — set a release up exactly as the README tells a person to,
+# before anyone can download it: the tag's own bootstrap, run through a pipe
+# (bash <(…), as bash <(curl …) does), verifying the tag with the release keys
+# EMBEDDED in it (no test hook for keys), in a throwaway $HOME; then the
+# doctor must report no failure.
+#
+# Usage: tools/acceptance [TAG]   a signed release tag (default: the tag at HEAD)
+#        tools/acceptance --head  the current commit, before releasing it: a
+#                                 throwaway clone, tagged and signed with your key
+#
+# make release runs it on the new tag, make publish again before pushing:
+# a release that fails it is never published. Changes nothing outside a
+# temporary directory: no sudo, no systemd, not your $HOME or your keys.
+set -euo pipefail
+shopt -s inherit_errexit
+
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+die() {
+  echo "acceptance: $*" >&2
+  exit 1
+}
+
+# Inside this repository's .git: the candidate clone is then in the same
+# identity directory, so git signs its tag with your identity and key (as
+# make release does), and nothing shows in git status.
+work=$(mktemp -d "$repo/.git/acceptance.XXXXXX")
+# The throwaway $HOME stays short: a Unix socket path (tmux's) has ~108 bytes.
+H=$(mktemp -d /tmp/dfa.XXXXXX)
+trap 'rm -rf "$work" "$H"' EXIT
+
+case ${1:-} in
+  --head)
+    # A candidate: this commit, in a clone, under a version above every real one.
+    git clone -q "$repo" "$work/repo"
+    git -C "$repo" diff --quiet HEAD || echo "acceptance: note: uncommitted changes are not part of the test" >&2
+    src=$work/repo tag=v999.0.0
+    git -C "$src" tag -s -m "$tag" "$tag" \
+      || die "could not sign a candidate tag (your signing key: is it unlocked?)"
+    ;;
+  -h | --help)
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"
+    exit 0
+    ;;
+  *)
+    src=$repo
+    tag=${1:-$(git -C "$repo" describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null)} \
+      || die "HEAD is not a release tag: give a tag, or --head for the current commit"
+    ;;
+esac
+git -C "$src" verify-tag "$tag" >/dev/null 2>&1 || die "$tag is not a signed tag"
+
+# A person's answers, given in advance: the example profile's e-mails, and keys
+# with passphrases (what the bootstrap leaves to a person under --yes).
+mkdir -p "$H/.ssh" "$H/.config/dotfiles" "$H/tmp"
+chmod 700 "$H/.ssh"
+(umask 077 && printf 'EMAIL_PERSONAL=me@test.invalid\nEMAIL_GLOBEX=work@test.invalid\n' >"$H/.config/dotfiles/local.env")
+for id in personal globex; do ssh-keygen -q -t ed25519 -a 16 -N 'test-pass' -C t -f "$H/.ssh/id_ed25519_$id"; done
+git -C "$src" show "$tag:bootstrap" >"$work/bootstrap"
+
+# BOOTSTRAP_REPO is the only hook: the release comes from this repository, not
+# GitHub, because it is not published yet. The keys are the bootstrap's own.
+run() {
+  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$H" TMPDIR="$H/tmp" USER="$(id -un)" LANG=C.UTF-8 \
+    TERM=xterm-256color NO_SYSTEMD=1 GIT_CONFIG_NOSYSTEM=1 SSH_CONFIG="$H/.ssh/config" \
+    XDG_RUNTIME_DIR="$H/run" DOCTOR_SKIP_AGENT=1 DOCTOR_SKIP_LOGIN_SHELL=1 BOOTSTRAP_REPO="$src" "$@"
+}
+echo "acceptance: $tag — bash <(bootstrap) --yes --no-sudo --profile example, in a throwaway \$HOME"
+out=$(run bash -c 'bash <(cat "$1") --yes --no-sudo --profile example --dir "$HOME/engine" </dev/null' _ "$work/bootstrap" 2>&1 | sed 's/\x1b\[[0-9;]*m//g') || true
+fail() { die "$1"$'\n'"$(grep -E "FAIL|WARN|error|drift" <<<"$out" | grep -v "Result: 0 FAIL" | tail -n 25)"; }
+[[ $out == *"engine: $tag (signature verified)"* ]] || fail "the embedded release keys did not verify $tag"
+[[ $out == *"==> Done"* ]] || fail "the bootstrap did not finish"
+[[ $out != *"the doctor reported problems"* ]] || fail "the doctor reported problems after the bootstrap"
+[[ -z $(ls -A "$H/tmp") ]] || fail "the bootstrap left temporary files: $(ls -A "$H/tmp")"
+echo "acceptance: ok — $tag verified with the embedded keys, installed, doctor clean"

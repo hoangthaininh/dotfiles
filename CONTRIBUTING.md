@@ -63,12 +63,14 @@ Avoid breaking changes: deprecate first (`Deprecated (removal in <version>, not 
 Release from `main` when it has user-visible changes, CI has passed, and `./doctor --online --sign` is clean on a real machine — the latest release is what every new machine installs.
 
 ```bash
+make acceptance           # this commit, set up as the README says — before releasing it
 tools/release --dry-run   # the next version and its notes; changes nothing
-make release              # signed release commit + signed annotated tag, locally; then review
-make publish              # push main and the tag together; CI does the rest
+make release              # signed release commit + signed annotated tag, locally, then the acceptance test on it
+make publish              # the acceptance test again, then push main and the tag together; CI does the rest
 ```
 
 `make release` refuses unless you are on `main`, with nothing uncommitted, `main` equal to `origin/main`, and CI green for it.
+**Nothing is published that was not set up locally first, the way a person would:** `tools/acceptance` runs the tag's own bootstrap through a pipe, as `bash <(curl …)` does, verifying the tag with the release keys embedded in it (no test hook for keys), in a throwaway `$HOME`, and requires a clean doctor; `make publish` pushes only after it passes. `make acceptance` does the same for the current commit before any release, in a clone tagged with your key.
 On the tag, the release workflow verifies the signature against [.github/allowed_signers](.github/allowed_signers), runs CI again, and publishes the GitHub release with a source archive, `SHA256SUMS` and build provenance ([ADR 0034](docs/adr/0034-ci-cd.md)).
 Release tags and releases are immutable: a bad release is fixed by the next one.
 

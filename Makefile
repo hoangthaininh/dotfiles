@@ -84,10 +84,15 @@ reference: ## Regenerate docs/reference.md from the sources (tests/reference.tes
 coverage: ## Line coverage of the engine (kcov), with a floor that only goes up
 	@tests/coverage
 
-release: ## Prepare a release locally: version from CHANGELOG.md, signed commit + tag (tools/release)
-	@tools/release
+acceptance: ## Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it
+	@tools/acceptance --head
 
-publish: ## Push the prepared release and create the GitHub release (tools/release --publish)
+release: ## Prepare a release locally (signed commit + tag), then set it up as the README says (tools/acceptance)
+	@tools/release
+	@tools/acceptance
+
+publish: ## Re-run the acceptance test on the release tag, then push it; CI makes the GitHub release
+	@tools/acceptance
 	@tools/release --publish
 
 # --- CI ----------------------------------------------------------------------------------

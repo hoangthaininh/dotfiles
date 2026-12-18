@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- `tools/acceptance` (`make acceptance`; run by `make release` and, before pushing, by `make publish`): the release's own bootstrap, run as the README says (through a pipe, verifying the tag with the keys embedded in it) in a throwaway `$HOME`, then a clean doctor. A release that fails it is not published. It fails on 0.2.4, whose one-command setup did not work.
+
 ### Fixed
 
 - **The one-command setup, `bash <(curl …/bootstrap)`, always stopped at the engine step** with "no release signing key embedded in this bootstrap" (since 0.2.0). It read its release keys back from its own file, and run that way the file is a pipe bash has already read. The keys are now part of the code; the file holding them for `git verify-tag` lives with the bootstrap's state, so a failure leaves no temporary file. Every test ran the bootstrap from a file, with test keys; a test now runs it as documented, through a pipe, with the keys embedded in it. Running it from a downloaded file (`bash bootstrap`) worked and still does.

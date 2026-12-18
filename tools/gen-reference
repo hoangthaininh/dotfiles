@@ -41,6 +41,7 @@ command_ bin/age-env "Encrypted \`.env\` files (secrets module)."
 command_ bin/dotfiles-healthcheck "The monthly unattended doctor run (healthcheck module)."
 command_ tmux/bin/tmux-project "One tmux session per project (tmux module)."
 command_ tools/release "Cuts a release (maintainers)."
+command_ tools/acceptance "Sets a release up as the README says, before it is published (maintainers)."
 
 cat <<'MD'
 ## Modules
