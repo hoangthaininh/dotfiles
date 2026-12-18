@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Changed
 
 - The bootstrap prints a warning for each test hook set in the environment (`BOOTSTRAP_REPO`, `BOOTSTRAP_ALLOWED_SIGNERS`, …): a replaced source or trust anchor is never silent.
+- `docs/acceptance-test.md`: a by-hand test of the steps CI cannot run (`sudo`, GitHub login, passphrases, key registration, login shell), as a new local user on your own machine (or headless, on a virtual machine), with clean-up of the GitHub side by key fingerprint.
 - README: a complete guide to setting up a new machine — what to have ready, the one command with `--profile` and `--dir`, what it asks and in which order, what is left afterwards, and how to update a machine that has dotfiles already.
 
 ## [0.2.3] - 2026-12-18

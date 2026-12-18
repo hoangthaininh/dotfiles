@@ -149,6 +149,7 @@ The engine is in **0.y.z, initial development**: the contract may still change, 
 | Tutorial | [docs/guide.md](docs/guide.md) | **Start here**: set up a machine, day-to-day use, what is machine-local, how to change things, upkeep |
 | How-to | [docs/ssh-git.md](docs/ssh-git.md), [zsh.md](docs/zsh.md), [tmux.md](docs/tmux.md), [secrets.md](docs/secrets.md), [healthcheck.md](docs/healthcheck.md) | Module guides: operations, pitfalls, troubleshooting |
 | How-to | [docs/ssh-hosts.md](docs/ssh-hosts.md) | Connecting to other machines: servers, organisations, other people |
+| How-to | [docs/acceptance-test.md](docs/acceptance-test.md) | Trying the whole setup, interactive steps included, as a new local user (or on a virtual machine) |
 | How-to | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/modules.md](docs/modules.md), [docs/conventions.md](docs/conventions.md), [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md) | Contributing, writing a module, shell style and commits, the rules for AI agents, reporting a vulnerability |
 | Reference | [docs/reference.md](docs/reference.md) | Every command's usage, every module and its packages, every make target — generated from the sources |
 | Reference | [docs/glossary.md](docs/glossary.md) | The terms this repository uses with one precise meaning |
