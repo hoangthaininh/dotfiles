@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-19
+
 ### Added
 
 - Your shell, tmux and git aliases in your profile (ADR 0040): `zsh/env.d/*.zsh`, `zsh/rc.d/*.zsh`, `tmux/*.conf` and `git/*.gitconfig` (aliases only), with `linux/` subdirectories, read after the engine's configuration and before the machine's own. Only your own layer, the last in `PROFILE_PATH`, may add them, with `[shell] enabled = true` in its `profile.conf` (profile schema 2). Git files may hold `[alias]` only and are checked, then copied; anything else stops the install.
@@ -122,7 +124,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.3...v0.2.4
