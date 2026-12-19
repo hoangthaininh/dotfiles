@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Security
+
+- **The bootstrap accepted a release tag signed with OpenPGP** by any key in the user's gpg keyring, since 0.2.0. For such a signature `git verify-tag` asks the keyring and never reads the release key list. A release is now accepted only with an SSH signature by a key from the list (OpenPGP and X.509 are switched off), on an annotated tag that names itself and points to a commit. The same rule applies to `dotfiles update` and to CI's release workflow. Download the bootstrap again; a machine set up with an older one is fine if its release verifies now (`git -C <engine> verify-tag <tag>` showing a "Good "git" signature" from an SSH key).
+
 ### Added
 
 - `dotfiles update`: the engine to the latest release whose signature verifies, then `./install` and `./doctor` (ADR 0041). `--dry-run` shows the plan; a breaking release needs a confirmation (or `--yes`); a development checkout is refused; `--edge` takes `main`, unverified, and says so. `./doctor --online` points to it.

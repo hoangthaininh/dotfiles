@@ -439,7 +439,7 @@ identity_remove() {
 # and check. A development checkout (another branch, uncommitted changes,
 # commits that are in no release) is refused: git is the tool for it.
 update() {
-  local a dry=0 edge=0 cur target n breaking
+  local a dry=0 edge=0 cur base target n rc old new err
   local -a g=(git -C "$DOTFILES")
   for a; do
     case $a in
@@ -455,29 +455,47 @@ update() {
   [[ -z $("${g[@]}" status --porcelain --untracked-files=no) ]] \
     || die "the engine has uncommitted changes: commit or stash them first ($(tildify "$DOTFILES"))"
   cur=$(dotfiles_version)
+  # The keys to trust are those of the release this engine came from — not
+  # of the working tree, which --edge may have moved to unverified commits.
+  base=$("${g[@]}" describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null) \
+    && [[ $base =~ $RELEASE_TAG_RE ]] || die "this engine is at no release ($cur): update it with git"
+  "${g[@]}" show "$base:.github/allowed_signers" >"$run_tmp/signers" 2>/dev/null \
+    || die "release $base has no .github/allowed_signers: update it with git"
   log_step "Fetching releases ($("${g[@]}" remote get-url origin 2>/dev/null || echo origin))"
-  "${g[@]}" fetch --quiet --tags origin || die "could not fetch from origin"
+  err=$("${g[@]}" fetch --quiet --tags origin 2>&1) || die "could not fetch from origin: $err"
   if ((edge)); then
     target=origin/main
-    log_warn "--edge: main is not a release, and is not verified"
+    log_warn "--edge: main is not a release, and is not verified. Later updates keep trusting the keys of $base, not those of main."
   else
-    target=$("${g[@]}" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | version_max)
+    # The releases origin offers now (as ./doctor --online sees them), by
+    # exact name: a tag deleted there, or a local test tag, is not a candidate.
+    target=$("${g[@]}" ls-remote --tags --refs origin 2>/dev/null | sed 's|.*refs/tags/||' | grep -E "$RELEASE_TAG_RE" | version_max) || true
     [[ -n $target ]] || die "no release found on origin"
-    "${g[@]}" -c gpg.ssh.allowedSignersFile="$DOTFILES/.github/allowed_signers" verify-tag "$target" >/dev/null 2>&1 \
-      || die "release $target is NOT signed by a key in .github/allowed_signers — not updating"
-    log_info "$target: signature verified"
+    verify_release_tag "$DOTFILES" "$target" "$run_tmp/signers" \
+      || die "release $target is NOT a release tag signed by a key of $base (.github/allowed_signers) — not updating"
+    log_info "$target: signature verified (keys of $base)"
   fi
-  if "${g[@]}" merge-base --is-ancestor "$target" HEAD; then
+  rc=0
+  "${g[@]}" merge-base --is-ancestor "$target" HEAD || rc=$?
+  if ((rc == 0)); then
+    if ((!edge)) && version_gt "$target" "$base"; then
+      die "release $target is newer than $base, but its commit is older: a misplaced or renamed tag — not updating"
+    fi
     log_step "Already up to date: $cur"
     return 0
   fi
-  "${g[@]}" merge-base --is-ancestor HEAD "$target" \
-    || die "the engine ($cur) has commits that $target does not: a development checkout — update it with git"
+  ((rc == 1)) || die "git could not compare this engine with $target"
+  rc=0
+  "${g[@]}" merge-base --is-ancestor HEAD "$target" || rc=$?
+  ((rc != 1)) || die "the engine ($cur) has commits that $target does not (a development checkout, or $target is not on this history) — update it with git"
+  ((rc == 0)) || die "git could not compare this engine with $target"
   n=$("${g[@]}" rev-list --count "HEAD..$target")
-  breaking=$("${g[@]}" diff HEAD "$target" -- CHANGELOG.md | grep -c '^+.*\*\*Breaking:\*\*' || true)
+  # Breaking entries the target adds: counted in the CHANGELOG files
+  # themselves (no diff: colour or an external diff tool cannot hide one).
+  old=$(_breaking_entries HEAD) new=$(_breaking_entries "$target")
   log_step "Update: $cur → $target ($n commits; what changed: CHANGELOG.md)"
-  if ((breaking)); then
-    log_warn "$breaking breaking change(s): read their Upgrading notes in CHANGELOG.md first"
+  if ((new > old)); then
+    log_warn "$((new - old)) breaking change(s): read their Upgrading notes in CHANGELOG.md first"
     if ((!dry)); then
       if ((!YES)) && [[ ! -t 0 ]]; then die "breaking changes: read CHANGELOG.md, then run dotfiles update --yes"; fi
       ((YES)) || yes_no "Update now?" n || die "not updated"
@@ -492,8 +510,15 @@ update() {
   # The new engine's install and doctor (git replaced the files; this script
   # keeps reading its old copy, which it holds open). Not exec: this run's
   # temporary directory is removed on exit.
-  "$DOTFILES/install"
+  "$DOTFILES/install" || die "the engine is now $(dotfiles_version), but its install failed: fix what it says, then run ./install and ./doctor in $(tildify "$DOTFILES")"
   "$DOTFILES/doctor"
+}
+
+# _breaking_entries <rev> — how many **Breaking:** entries CHANGELOG.md has at <rev>.
+_breaking_entries() {
+  local text
+  text=$(git -C "$DOTFILES" cat-file -p "$1:CHANGELOG.md" 2>/dev/null) || die "no CHANGELOG.md at $1: cannot tell whether the update breaks anything"
+  grep -c '\*\*Breaking:\*\*' <<<"$text" || true
 }
 
 case ${1:-} in

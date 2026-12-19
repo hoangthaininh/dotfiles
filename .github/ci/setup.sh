@@ -5,7 +5,7 @@
 #   the tools the gates use      below
 set -euo pipefail
 cd "$(dirname -- "$0")/../.."
-TOOLS=(bash ca-certificates curl git jq make openssh-client
+TOOLS=(bash ca-certificates curl git gnupg jq make openssh-client
   shellcheck shfmt ruby-mdl codespell kcov gitleaks)
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

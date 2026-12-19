@@ -112,6 +112,20 @@ g -c tag.gpgsign=true -c user.signingkey="$evil.pub" tag -a v9.9.10 -m v9.9.10
 out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "a release signed by an unknown key was run"
 assert_contains "$out" "release v9.9.10 is NOT signed by a known release key" "foreign signature refused"
 [[ ! -e $HOME/.ssh/config ]] || fail "something was installed from an unverified release"
+# An OpenPGP signature is never accepted: for one, git would ask the user's
+# keyring (which here holds the key) and never read the release keys.
+if command -v gpg >/dev/null; then
+  t_gpg
+  git -C "$src" tag -d v9.9.10 >/dev/null
+  git -C "$src" -c user.name=P -c user.email=pgp@test.invalid -c gpg.format=openpgp -c user.signingkey="$T_GPG_KEY" tag -s v9.9.11 -m v9.9.11
+  git -C "$src" -c gpg.ssh.allowedSignersFile="$signers" verify-tag v9.9.11 >/dev/null 2>&1 \
+    || fail "test setup: the OpenPGP tag should pass 0.2.7's check (the keyring holds its key)"
+  out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine2" 2>&1) && fail "an OpenPGP-signed release was run"
+  assert_contains "$out" "release v9.9.11 is NOT signed by a known release key" "OpenPGP refused"
+  [[ ! -e $HOME/.ssh/config ]] || fail "something was installed from an OpenPGP-signed release"
+  git -C "$src" tag -d v9.9.11 >/dev/null
+  g -c tag.gpgsign=true -c user.signingkey="$evil.pub" tag -a v9.9.10 -m v9.9.10 # as the next case expects
+fi
 
 # --- an existing private profile, cloned with gh -----------------------------------------
 t_home

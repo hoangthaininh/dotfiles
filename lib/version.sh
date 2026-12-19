@@ -34,13 +34,35 @@ version_ge() {
 }
 
 # version_max — the newest of the versions on standard input, one per line.
+# Lines that are not versions are skipped: one must never become the maximum.
 version_max() {
   local v max=''
   while IFS= read -r v; do
-    [[ -n $v ]] || continue
+    version_ge "$v" 0 || continue
     if [[ -z $max ]] || version_gt "$v" "$max"; then max=$v; fi
   done
   [[ -z $max ]] || printf '%s\n' "$max"
+}
+
+# RELEASE_TAG_RE — a release tag name, exactly (ADR 0032).
+# shellcheck disable=SC2034  # used by callers
+RELEASE_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+# verify_release_tag <repo> <tag> <allowed_signers file> — true only for an
+# annotated tag that names itself <tag> (a renamed tag object is not a
+# release), points to a commit, and carries an SSH signature by a key in the
+# file. OpenPGP and X.509 are switched off: for such a signature git would ask
+# the user's gpg keyring, and never read the file at all.
+verify_release_tag() {
+  local repo=$1 tag=$2 signers=$3 obj
+  [[ $tag =~ $RELEASE_TAG_RE ]] || return 1
+  [[ $(git -C "$repo" cat-file -t "refs/tags/$tag" 2>/dev/null) == tag ]] || return 1
+  obj=$(git -C "$repo" cat-file tag "refs/tags/$tag" 2>/dev/null) || return 1
+  grep -qx 'type commit' <<<"$obj" || return 1
+  grep -qxF "tag $tag" <<<"$obj" || return 1
+  grep -qx -- '-----BEGIN SSH SIGNATURE-----' <<<"$obj" || return 1
+  git -C "$repo" -c gpg.program=false -c gpg.openpgp.program=false -c gpg.x509.program=false \
+    -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" >/dev/null 2>&1
 }
 
 # semver_gt <a> <b> — release versions (vX.Y.Z); kept for its callers.

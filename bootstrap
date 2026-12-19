@@ -167,7 +167,7 @@ main() {
 SIGNERS
   }
   engine() {
-    local signers tag
+    local signers tag obj
     if [[ ! -d $dir/.git ]]; then
       [[ ! -e $dir ]] || [[ -z $(ls -A "$dir") ]] || die "$dir exists and is not a dotfiles clone"
       git clone --quiet "$REPO" "$dir"
@@ -179,7 +179,8 @@ SIGNERS
       git -C "$dir" merge --quiet --ff-only origin/main
       return 0
     fi
-    tag=${version:-$(git -C "$dir" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)}
+    # Exact release names only: a name like v0.0.9x must not be a candidate.
+    tag=${version:-$(git -C "$dir" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)}
     [[ -n $tag ]] || die "no release found in $REPO (use --version main for the edge)"
     # Kept with the bootstrap's state (no temporary file left by a failure).
     mkdir -p "$state"
@@ -190,8 +191,17 @@ SIGNERS
       release_signers | grep -v '^#' >"$signers" || true
       [[ -s $signers ]] || die "no release signing key embedded in this bootstrap"
     fi
-    git -C "$dir" -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$tag" >/dev/null 2>&1 \
-      || die "release $tag is NOT signed by a known release key — refusing to run it"
+    # The same rule as lib/version.sh verify_release_tag (this file stands
+    # alone): an annotated tag that names itself, of a commit, with an SSH
+    # signature by an embedded key. OpenPGP and X.509 are switched off: for
+    # them git would ask the user's gpg keyring and never read the keys above.
+    obj=$(git -C "$dir" cat-file tag "refs/tags/$tag" 2>/dev/null) || obj=''
+    if ! grep -qx 'type commit' <<<"$obj" || ! grep -qxF "tag $tag" <<<"$obj" \
+      || ! grep -qx -- '-----BEGIN SSH SIGNATURE-----' <<<"$obj" \
+      || ! git -C "$dir" -c gpg.program=false -c gpg.openpgp.program=false -c gpg.x509.program=false \
+        -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" >/dev/null 2>&1; then
+      die "release $tag is NOT signed by a known release key — refusing to run it"
+    fi
     git -C "$dir" -c advice.detachedHead=false checkout --quiet -B main "$tag"
     git -C "$dir" branch --quiet --set-upstream-to=origin/main main 2>/dev/null || true
     info "engine: $tag (signature verified)"

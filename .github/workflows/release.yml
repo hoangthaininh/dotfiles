@@ -29,8 +29,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Signed by a release signer
-        run: git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag "$GITHUB_REF_NAME"
+      - name: Signed by a release signer (SSH, a key in .github/allowed_signers; never OpenPGP)
+        run: |
+          source lib/version.sh
+          verify_release_tag . "$GITHUB_REF_NAME" .github/allowed_signers \
+            || { echo "::error::$GITHUB_REF_NAME is not a release tag signed by a key in .github/allowed_signers"; exit 1; }
       - name: Annotated, in CHANGELOG.md, on main
         run: tools/release --check-tag "$GITHUB_REF_NAME"
 

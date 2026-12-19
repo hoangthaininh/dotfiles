@@ -22,7 +22,21 @@ _t_cleanup() {
   if [[ -f $T_ROOT/agents ]]; then
     while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$T_ROOT/agents"
   fi
+  # gpg-agent started for a t_gpg key.
+  if [[ -d $T_ROOT/gnupg ]]; then GNUPGHOME=$T_ROOT/gnupg gpgconf --kill all 2>/dev/null || true; fi
   rm -rf -- "$T_ROOT"
+}
+
+# t_gpg — a throwaway OpenPGP signing key in $T_ROOT/gnupg: exports GNUPGHOME
+# (git and gpg use it) and sets T_GPG_KEY to its key id. Not in $( ):
+# the export must reach the caller. Its gpg-agent is stopped by the cleanup.
+t_gpg() {
+  export GNUPGHOME=$T_ROOT/gnupg
+  mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+  gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
+    --quick-gen-key 'pgp <pgp@test.invalid>' ed25519 sign never 2>/dev/null
+  T_GPG_KEY=$(gpg --batch --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "sec" { print $5; exit }')
+  [[ -n $T_GPG_KEY ]] || fail "t_gpg: no key was made"
 }
 trap _t_cleanup EXIT
 
