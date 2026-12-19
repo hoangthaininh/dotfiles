@@ -17,11 +17,16 @@ f=$(t_tmpdir)/f
 assert_eq "$(file_mode "$f")" 640 "file_mode"
 assert_eq "$(file_owner "$f")" "$(id -u)" "file_owner"
 assert_eq "$(file_mode "$f.missing")" "" "file_mode of a missing file is empty"
-assert_eq "$(login_shell)" "$(getent passwd "$(id -un)" | cut -d: -f7)" "login_shell"
+sh=$(login_shell)
+if [[ ! -x $sh ]] || ! grep -qxF "$sh" /etc/shells; then fail "login_shell: '$sh' is not a shell listed in /etc/shells"; fi
 assert_eq "$(printf abc | sha256_stdin)" ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad "sha256_stdin"
 assert_eq "$(TZ=UTC epoch_format 86400 '%Y-%m-%d %H:%M')" "1970-01-02 00:00" "epoch_format"
 assert_contains "$(pkg_hint tmux wl-clipboard)" "tmux wl-clipboard" "pkg_hint names the packages"
-assert_eq "$(platform_os)" linux "platform_os on this system"
+case $(uname -s) in
+  Linux) assert_eq "$(platform_os)" linux "platform_os on Linux" ;;
+  Darwin) assert_eq "$(platform_os)" darwin "platform_os on macOS" ;;
+  *) ;;
+esac
 
 # lock_fd: a second exclusive lock waits, then times out (1); free, it is taken (0).
 lock=$(t_tmpdir)/lock
@@ -72,10 +77,14 @@ for os in Darwin FreeBSD; do
   chmod +x "$fake/uname"
   out=$(PATH="$fake:$PATH" "$REPO/install" 2>&1) && fail "install ran on $os"
   case $os in
-    Darwin) assert_contains "$out" "macOS is not supported yet" "macOS: refused, planned" ;;
+    Darwin) assert_contains "$out" "macOS support is experimental" "macOS: refused unless the experiment is asked for" ;;
     *) assert_contains "$out" "unsupported system: FreeBSD" "another system: refused" ;;
   esac
   [[ ! -e $HOME/.ssh/config ]] || fail "install changed something on $os"
   out=$(PATH="$fake:$PATH" "$REPO/doctor" 2>&1) && fail "doctor ran on $os"
 done
+# The experiment is opt-in: on macOS, DOTFILES_EXPERIMENTAL_MACOS=1 lets it run.
+printf '#!/bin/sh\necho Darwin\n' >"$fake/uname"
+out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require && echo allowed' _ "$REPO" 2>&1)
+assert_eq "$out" allowed "macOS with DOTFILES_EXPERIMENTAL_MACOS=1"
 echo "platform: ok"

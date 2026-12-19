@@ -1,13 +1,14 @@
 # shellcheck shell=bash
-# The one place that knows which operating system this is (ADR 0039).
+# The one place that knows which operating system this is (ADR 0039, 0042, 0043).
 #
 # Code elsewhere calls these functions instead of a tool whose flags differ
-# between GNU (Linux) and BSD (macOS): stat, date, getent, flock, sha256sum.
-# tests/portability.test.sh rejects those tools outside this file.
+# between GNU (Linux) and BSD (macOS): stat, date, getent, flock, sha256sum,
+# cp/mv -T. tests/portability.test.sh rejects those tools outside this file.
 #
-# Only Linux is implemented. macOS is planned (Phase 4): it will be a second
-# branch in each function, written with a macOS CI runner to test it, never
-# before. Until then another system is refused with a clear message.
+# Linux is supported. macOS (15 or later, Apple silicon) is EXPERIMENTAL
+# (ADR 0043): its branches are tested on a macOS CI runner, and it runs only
+# with DOTFILES_EXPERIMENTAL_MACOS=1 until a person has set up a real Mac
+# with it. Any other system is refused with a clear message.
 
 # platform_os — linux, darwin, or other.
 platform_os() {
@@ -17,53 +18,119 @@ platform_os() {
     *) echo other ;;
   esac
 }
+# Asked once: every function below branches on it.
+_PLATFORM_OS=$(platform_os)
 
 # platform_require — die unless this system is supported (fail closed: a
 # half-working install on an untested system is worse than none).
 platform_require() {
-  local os
-  os=$(platform_os)
-  [[ $os == linux ]] && return 0
-  if [[ $os == darwin ]]; then
-    die "macOS is not supported yet: it is planned, see docs/adr/0039-portability-seams.md"
-  fi
-  die "unsupported system: $(uname -s) (supported: Linux; see docs/adr/0010-supported-platforms.md)"
+  case $_PLATFORM_OS in
+    linux) return 0 ;;
+    darwin)
+      [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] && return 0
+      die "macOS support is experimental (docs/adr/0043-macos.md): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
+      ;;
+    *) die "unsupported system: $(uname -s) (supported: Linux; macOS experimental — docs/adr/0043-macos.md)" ;;
+  esac
 }
 
 # file_mode <path> — permission bits in octal, e.g. 600; empty if missing.
-file_mode() { stat -c %a -- "$1" 2>/dev/null; }
+file_mode() {
+  case $_PLATFORM_OS in
+    darwin) stat -f %Lp -- "$1" 2>/dev/null ;;
+    *) stat -c %a -- "$1" 2>/dev/null ;;
+  esac
+}
 
 # file_owner <path> — numeric uid of the owner; empty if missing.
-file_owner() { stat -c %u -- "$1" 2>/dev/null; }
+file_owner() {
+  case $_PLATFORM_OS in
+    darwin) stat -f %u -- "$1" 2>/dev/null ;;
+    *) stat -c %u -- "$1" 2>/dev/null ;;
+  esac
+}
 
 # login_shell [user] — the user's login shell, from the account database.
 login_shell() {
-  getent passwd "${1:-$(id -un)}" | cut -d: -f7
+  case $_PLATFORM_OS in
+    darwin) dscl . -read "/Users/${1:-$(id -un)}" UserShell 2>/dev/null | awk '{ print $2 }' ;;
+    *) getent passwd "${1:-$(id -un)}" | cut -d: -f7 ;;
+  esac
 }
 
 # sha256_stdin — the SHA-256 of standard input, hex only.
-sha256_stdin() { sha256sum | cut -d' ' -f1; }
+sha256_stdin() {
+  case $_PLATFORM_OS in
+    darwin) shasum -a 256 | cut -d' ' -f1 ;;
+    *) sha256sum | cut -d' ' -f1 ;;
+  esac
+}
 
 # epoch_format <epoch> <strftime format> — e.g. epoch_format 0 '%Y-%m-%d'.
-epoch_format() { date -d "@$1" "+$2"; }
+epoch_format() {
+  case $_PLATFORM_OS in
+    darwin) date -r "$1" "+$2" ;;
+    *) date -d "@$1" "+$2" ;;
+  esac
+}
 
 # lock_fd <exclusive|shared> <fd> <seconds> — lock an open file descriptor,
 # waiting up to <seconds>. Returns 2 when this system has no way to lock
-# (the caller decides); 1 when the wait timed out.
+# (the caller decides); 1 when the wait timed out; anything else is an error.
 lock_fd() {
   local flag=-x
   [[ $1 == shared ]] && flag=-s
-  command -v flock >/dev/null || return 2
-  flock "$flag" -w "$3" "$2"
+  case $_PLATFORM_OS in
+    darwin)
+      # No flock(1) on macOS; perl (part of macOS) takes the same lock,
+      # flock(2), on the same open file: it stays held while this shell keeps
+      # the descriptor open, after perl exits.
+      command -v perl >/dev/null || return 2
+      perl -MFcntl=:flock -e '
+        my ($fd, $mode, $wait) = @ARGV;
+        open(my $fh, ">&=", $fd) or exit 3;
+        my $op = ($mode eq "-s" ? LOCK_SH : LOCK_EX) | LOCK_NB;
+        for (my $t = 0; $t <= $wait * 10; $t++) {
+          exit 0 if flock($fh, $op);
+          select(undef, undef, undef, 0.1);
+        }
+        exit 1;' "$2" "$flag" "$3"
+      ;;
+    *)
+      command -v flock >/dev/null || return 2
+      flock "$flag" -w "$3" "$2"
+      ;;
+  esac
 }
 
 # copy_exact <src> <dst> — copy a file, or a link as a link, with its mode
 # and times, to exactly <dst>: never into a directory <dst> names.
-copy_exact() { cp -P -p -T -- "$1" "$2"; }
+copy_exact() {
+  case $_PLATFORM_OS in
+    darwin)
+      [[ ! -d $2 ]] || return 1 # BSD cp has no -T: refuse instead of copying into it
+      cp -P -p -- "$1" "$2"
+      ;;
+    *) cp -P -p -T -- "$1" "$2" ;;
+  esac
+}
 
 # move_into_place <tmp> <dst> — rename <tmp> to <dst> atomically, replacing
-# it; never into a directory that a link at <dst> points to (GNU mv -T).
-move_into_place() { mv -f -T -- "$1" "$2"; }
+# it; never into a directory that a link at <dst> points to.
+move_into_place() {
+  case $_PLATFORM_OS in
+    darwin)
+      [[ -L $2 || ! -d $2 ]] || return 1 # a real directory: never move into it
+      mv -f -h -- "$1" "$2"              # -h: a link at <dst> is replaced, not followed
+      ;;
+    *) mv -f -T -- "$1" "$2" ;;
+  esac
+}
 
 # pkg_hint <package...> — the command that installs these packages here.
-pkg_hint() { printf 'sudo apt install -y %s' "$*"; }
+pkg_hint() {
+  case $_PLATFORM_OS in
+    darwin) printf 'brew install %s' "$*" ;;
+    *) printf 'sudo apt install -y %s' "$*" ;;
+  esac
+}

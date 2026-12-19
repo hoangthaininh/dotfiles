@@ -38,9 +38,16 @@ done
 # Processes whose environment holds TMPDIR=<dir>: whatever a test started.
 stragglers() {
   local p
-  for p in /proc/[0-9]*; do
-    grep -qzxF "TMPDIR=$1" "$p/environ" 2>/dev/null && echo "${p#/proc/}"
-  done
+  if [[ -d /proc/self ]]; then
+    for p in /proc/[0-9]*; do
+      grep -qzxF "TMPDIR=$1" "$p/environ" 2>/dev/null && echo "${p#/proc/}"
+    done
+  else
+    # No /proc (macOS): ps shows each process's environment after its command
+    # (-E there; e here), for this user's processes.
+    ps -E -ww -o pid=,command= -U "$(id -u)" 2>/dev/null \
+      | awk -v t="TMPDIR=$1" '{ for (i = 2; i <= NF; i++) if ($i == t) { print $1; next } }'
+  fi
   return 0
 }
 
