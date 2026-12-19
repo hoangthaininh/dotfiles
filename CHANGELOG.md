@@ -7,7 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `./doctor tmux` failed when `$TMPDIR` was long: its probe server's socket path went past the ~108 bytes a Unix socket allows. The socket is now named (`tmux -L`), in tmux's own short directory.
+
 ### Changed
+
+- The Node switch on `cd` no longer forks a subshell: 0.08 ms per `cd` instead of 0.8 ms.
 
 - Preparing for macOS (ADR 0039): everything that differs between Linux and macOS goes through `lib/platform.sh`, or uses a form that is the same on both; `tests/portability.test.sh` rejects the GNU-only forms elsewhere. Behaviour on Linux is unchanged. `./install`, `./doctor` and `./restore` refuse an unsupported system at once, saying why, instead of failing halfway.
 

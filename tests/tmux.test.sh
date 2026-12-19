@@ -75,6 +75,11 @@ out=$(tp -d "$HOME/nope" 2>&1) && fail "a missing directory was accepted"
 assert_contains "$out" "not a directory: $HOME/nope" "missing directory message names it"
 tmux kill-server
 
+# --- doctor with a long TMPDIR: its probe socket must not depend on it ------------------
+long=$T_ROOT/$(printf 'very-long-directory-name-%02d/' {1..6})
+mkdir -p "$long"
+out=$(TMPDIR=$long "$REPO/doctor" --no-systemd tmux 2>&1) || fail "tmux doctor failed under a long TMPDIR (${#long} bytes): $out"
+
 # --- doctor (clean) --------------------------------------------------------------------
 "$REPO/doctor" --no-systemd tmux >"$T_ROOT/doctor.out" 2>&1 || {
   cat "$T_ROOT/doctor.out"

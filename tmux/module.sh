@@ -29,13 +29,19 @@ module_install() {
   fi
 }
 
-# _tmux_probe <dir> — start an isolated tmux server (socket <dir>/s) that has
-# sourced the deployed config; errors go to <dir>/errors. stdin is not the
-# terminal (see _zsh in zsh/module.sh).
+# The probe server's socket is NAMED (-L), so it lives in tmux's own short
+# directory ($TMUX_TMPDIR or /tmp/tmux-<uid>): a path under a long $TMPDIR
+# would exceed a Unix socket's ~108 bytes and the probe would fail.
+_tmux_sock=dotfiles-doctor-$$
+_tm() { tmux -L "$_tmux_sock" "$@" </dev/null; }
+
+# _tmux_probe <dir> — start an isolated tmux server that has sourced the
+# deployed config; errors go to <dir>/errors. stdin is not the terminal (see
+# _zsh in zsh/module.sh).
 _tmux_probe() {
   local d=$1
-  tmux -S "$d/s" -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300' </dev/null || return 1
-  tmux -S "$d/s" source-file "$HOME/.config/tmux/tmux.conf" </dev/null >"$d/errors" 2>&1 || return 1
+  _tm -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300' || return 1
+  _tm source-file "$HOME/.config/tmux/tmux.conf" >"$d/errors" 2>&1 || return 1
 }
 
 module_doctor() {
@@ -70,22 +76,22 @@ module_doctor() {
     for k in "prefix|C-Space" "prefix2|C-b" "default-terminal|tmux-256color" \
       "mouse|on" "base-index|1" "mode-keys|vi" "status-position|bottom" "detach-on-destroy|off"; do
       opt=${k%%|*} want=${k#*|}
-      got=$(tmux -S "$d/s" show-options -gv "$opt" 2>/dev/null || tmux -S "$d/s" show-options -gwv "$opt" 2>/dev/null)
+      got=$(_tm show-options -gv "$opt" 2>/dev/null || _tm show-options -gwv "$opt" 2>/dev/null)
       if [[ $got == "$want" ]]; then pass "$opt = $want"; else fail "$opt is '$got', expected '$want'"; fi
     done
-    got=$(tmux -S "$d/s" show-options -sv escape-time)
+    got=$(_tm show-options -sv escape-time)
     if ((got <= 20)); then pass "escape-time ${got} ms (editors get Esc at once)"; else fail "escape-time ${got} ms delays Esc in editors"; fi
-    if tmux -S "$d/s" show-options -s terminal-features | grep -q 'RGB'; then pass "truecolor (RGB) passes through"; else fail "no RGB terminal feature: colours degrade to 256"; fi
+    if _tm show-options -s terminal-features | grep -q 'RGB'; then pass "truecolor (RGB) passes through"; else fail "no RGB terminal feature: colours degrade to 256"; fi
     for k in c '|' - % '"'; do
-      if tmux -S "$d/s" list-keys -T prefix "$k" 2>/dev/null | grep -q 'pane_current_path'; then :; else
+      if _tm list-keys -T prefix "$k" 2>/dev/null | grep -q 'pane_current_path'; then :; else
         fail "prefix $k does not open in the current directory"
         k=bad
         break
       fi
     done
     [[ $k == bad ]] || pass "new windows and splits keep the current directory"
-    if tmux -S "$d/s" list-keys -T off F12 >/dev/null 2>&1; then pass "F12 suspends/resumes this tmux (nested sessions)"; else fail "no F12 nesting toggle"; fi
-    got=$(tmux -S "$d/s" show-options -sv copy-command)
+    if _tm list-keys -T off F12 >/dev/null 2>&1; then pass "F12 suspends/resumes this tmux (nested sessions)"; else fail "no F12 nesting toggle"; fi
+    got=$(_tm show-options -sv copy-command)
     if command -v wl-copy >/dev/null; then
       if [[ $got == wl-copy ]]; then pass "copies go to the clipboard (wl-copy)"; else fail "wl-copy installed but copy-command is '$got'"; fi
     elif [[ -n ${WAYLAND_DISPLAY:-} && -z ${DOCTOR_SKIP_DEPS:-} ]]; then
@@ -94,7 +100,7 @@ module_doctor() {
       info "no wl-copy and no Wayland session: copies use OSC 52 only"
     fi
   fi
-  tmux -S "$d/s" kill-server 2>/dev/null
+  _tm kill-server 2>/dev/null
   rm -rf "$d"
 
   if [[ -L $HOME/.local/bin/tmux-project && -x $HOME/.local/bin/tmux-project ]]; then pass "tmux-project is on PATH (~/.local/bin)"; else fail "~/.local/bin/tmux-project missing — ./install tmux"; fi
