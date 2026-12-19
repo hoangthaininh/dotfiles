@@ -1,6 +1,6 @@
 # 0010. Linux only; Ubuntu 26.04 is the tested target
 
-- Status: Accepted; amended by 0020 (OpenSSH ≥ 9.4 suffices since `Match sessiontype` left with the Mac)
+- Status: Accepted; amended by 0020 (OpenSSH ≥ 9.4 suffices since `Match sessiontype` left with the Mac) and by 0043 (macOS, experimental)
 - Date: 2026-12-17
 
 ## Context

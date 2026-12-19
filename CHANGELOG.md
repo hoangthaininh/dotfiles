@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Changed
 
-- macOS (15 or later, Apple silicon) is now an experiment, not a refusal (ADR 0043): the engine's system-specific parts have macOS versions, tested on a macOS CI runner, and `./install`, `./doctor` and `./restore` run there only with `DOTFILES_EXPERIMENTAL_MACOS=1`. Nothing is set up on a Mac yet; that comes with the next steps.
+- macOS (15 or later, Apple silicon) is now an experiment, not a refusal (ADR 0043): the engine's system-specific parts have macOS versions, tested on a macOS CI runner. With `DOTFILES_EXPERIMENTAL_MACOS=1`, the engine only READS there for now (dry runs, `--check`, `./doctor`); everything that writes refuses until its modules are ported. Nothing is set up on a Mac yet.
 
 ## [0.2.9] - 2026-12-19
 

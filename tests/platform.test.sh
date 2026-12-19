@@ -19,6 +19,19 @@ assert_eq "$(file_owner "$f")" "$(id -u)" "file_owner"
 assert_eq "$(file_mode "$f.missing")" "" "file_mode of a missing file is empty"
 sh=$(login_shell)
 if [[ ! -x $sh ]] || ! grep -qxF "$sh" /etc/shells; then fail "login_shell: '$sh' is not a shell listed in /etc/shells"; fi
+case $(uname -s) in                                                                             # and the account database's own answer
+  Linux) assert_eq "$sh" "$(getent passwd "$(id -un)" | cut -d: -f7)" "login_shell = getent" ;; # portability: per system
+  Darwin) assert_eq "$sh" "$(dscacheutil -q user -a name "$(id -un)" | sed -n 's/^shell: //p' | head -n 1)" "login_shell = dscacheutil" ;;
+  *) ;;
+esac
+# The special bits are part of the mode, as GNU %a shows them (BSD %Lp alone drops them).
+d=$(t_tmpdir)/special
+mkdir "$d" && chmod 2750 "$d"
+assert_eq "$(file_mode "$d")" 2750 "file_mode keeps setgid"
+d=$(t_tmpdir)/sticky # a new one: chmod 1700 keeps a directory's setgid on Linux
+mkdir "$d" && chmod 1700 "$d"
+assert_eq "$(file_mode "$d")" 1700 "file_mode keeps the sticky bit"
+assert_eq "$(file_owner_mode "$d")" "$(id -u) 1700" "file_owner_mode keeps them too"
 assert_eq "$(printf abc | sha256_stdin)" ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad "sha256_stdin"
 assert_eq "$(TZ=UTC epoch_format 86400 '%Y-%m-%d %H:%M')" "1970-01-02 00:00" "epoch_format"
 assert_contains "$(pkg_hint tmux wl-clipboard)" "tmux wl-clipboard" "pkg_hint names the packages"
@@ -89,6 +102,10 @@ for os in Darwin FreeBSD; do
 done
 # The experiment is opt-in: on macOS, DOTFILES_EXPERIMENTAL_MACOS=1 lets it run.
 printf '#!/bin/sh\necho Darwin\n' >"$fake/uname"
-out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require && echo allowed' _ "$REPO" 2>&1)
-assert_eq "$out" allowed "macOS with DOTFILES_EXPERIMENTAL_MACOS=1"
+out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require read && echo allowed' _ "$REPO" 2>&1)
+assert_eq "$out" allowed "macOS with DOTFILES_EXPERIMENTAL_MACOS=1: reading"
+# Until the modules are ported, the experiment only reads: a write is refused.
+out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require write && echo wrote' _ "$REPO" 2>&1) || true
+assert_contains "$out" "the experiment only reads for now" "macOS experiment: writing is refused"
+[[ $out != *wrote* ]] || fail "macOS experiment: a write was allowed"
 echo "platform: ok"

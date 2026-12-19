@@ -524,6 +524,7 @@ _breaking_entries() {
 case ${1:-} in
   update)
     shift
+    platform_require write # moves the engine, then installs
     update "$@"
     ;;
   install | doctor | restore)
@@ -536,10 +537,10 @@ case ${1:-} in
     shift
     load_local_env
     case ${1:-} in
-      add) shift && identity_add "$@" ;;
+      add) shift && platform_require write && identity_add "$@" ;;
       list) identity_list ;;
-      register) shift && identity_register "$@" ;;
-      remove) shift && identity_remove "$@" ;;
+      register) shift && platform_require write && identity_register "$@" ;;
+      remove) shift && platform_require write && identity_remove "$@" ;;
       *) die2 "dotfiles identity add|list|register|remove (see dotfiles --help)" ;;
     esac
     ;;

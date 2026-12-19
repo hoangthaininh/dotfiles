@@ -25,7 +25,7 @@ lint: ## shellcheck + shfmt (bash), zsh -n (zsh); fails if a tool is missing
 	@files=$$($(BASH_FILES)); zfiles=$$($(ZSH_FILES)); \
 	  shellcheck $$files && shfmt -d $(SHFMT_FLAGS) $$files \
 	  && for f in $$zfiles; do zsh -n "$$f" || exit 1; done \
-	  && { ! git grep -nE '(^|[^|])\|[[:space:]]*grep -[a-zA-Z]*q' -- $$files ':!tests/interactive.test.sh' \
+	  && { ! git grep -nE '(^|[^|])\|[[:space:]]*(command[[:space:]]+)?grep([[:space:]]+-[a-zA-Z]+)*[[:space:]]+(-[a-zA-Z]*q|--quiet|--silent)' -- $$files ':!tests/interactive.test.sh' \
 	    || { echo "lint: a pipe into grep -q: under pipefail its result is random (SC2337) — use grep -q … < <(cmd)"; exit 1; }; } \
 	  && echo "lint: ok ($$(wc -w <<<"$$files") bash, $$(wc -w <<<"$$zfiles") zsh files)"
 	@# Executables under set -e (not tests): a function called in if/||/&& runs with

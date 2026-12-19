@@ -200,6 +200,7 @@ restore_item() {
 # held until the process exits. DOTFILES_LOCK_WAIT: seconds (default 60).
 dotfiles_lock() {
   local f=$HOME/.local/state/dotfiles/lock rc=0
+  [[ ${DOTFILES_LOCK_WAIT:-60} =~ ^[0-9]+$ ]] || die "DOTFILES_LOCK_WAIT must be a number of seconds, not '$DOTFILES_LOCK_WAIT'"
   mkdir -p "${f%/*}"
   exec {DOTFILES_LOCK_FD}>>"$f"
   lock_fd "$1" "$DOTFILES_LOCK_FD" "${DOTFILES_LOCK_WAIT:-60}" || rc=$?

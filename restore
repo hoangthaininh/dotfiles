@@ -23,7 +23,7 @@ source "$DOTFILES/lib/platform.sh"
 source "$DOTFILES/lib/validate.sh"
 # shellcheck source=lib/fs.sh
 source "$DOTFILES/lib/fs.sh"
-platform_require
+platform_require read # --list, --dry-run; a real restore asks for write below
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 
@@ -59,6 +59,7 @@ while (($#)); do
   shift
 done
 [[ -n $run ]] || die "which run? ./restore --list"
+[[ $DOTFILES_MODE != apply ]] || platform_require write
 [[ $run =~ ^[0-9]{8}-[0-9]{6}(-[0-9]+)?$ && -d $ROOT/$run ]] || die "no backup run '$run' (see ./restore --list)"
 
 run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-restore.XXXXXX")

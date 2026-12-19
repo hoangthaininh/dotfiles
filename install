@@ -109,7 +109,7 @@ fi
 
 [[ $HOME == /* && -d $HOME ]] || die "HOME is not a directory: $HOME"
 ((EUID != 0)) || [[ -n ${DOTFILES_ALLOW_ROOT:-} ]] || die "refusing to run as root"
-platform_require
+if [[ $DOTFILES_MODE == apply ]]; then platform_require write; else platform_require read; fi
 
 # Scratch space for this run: every mktemp in modules and lib lands here, and
 # it is removed on exit — also when a module dies halfway.

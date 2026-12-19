@@ -7,8 +7,9 @@
 #
 # Linux is supported. macOS (15 or later, Apple silicon) is EXPERIMENTAL
 # (ADR 0043): its branches are tested on a macOS CI runner, and it runs only
-# with DOTFILES_EXPERIMENTAL_MACOS=1 until a person has set up a real Mac
-# with it. Any other system is refused with a clear message.
+# with DOTFILES_EXPERIMENTAL_MACOS=1 — and, until the modules are ported
+# (P4.2), only to READ: dry runs, checks, the doctor. Any other system is
+# refused with a clear message.
 
 # platform_os — linux, darwin, or other.
 platform_os() {
@@ -21,14 +22,20 @@ platform_os() {
 # Asked once: every function below branches on it.
 _PLATFORM_OS=$(platform_os)
 
-# platform_require — die unless this system is supported (fail closed: a
-# half-working install on an untested system is worse than none).
+# platform_require <read|write> — die unless this system may do this (fail
+# closed: a half-working install on an untested system is worse than none).
+# read: a dry run, a check, the doctor; write: anything that changes $HOME or
+# the profile.
 platform_require() {
   case $_PLATFORM_OS in
     linux) return 0 ;;
     darwin)
-      [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] && return 0
-      die "macOS support is experimental (docs/adr/0043-macos.md): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
+      [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] \
+        || die "macOS support is experimental (docs/adr/0043-macos.md): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
+      # The modules are not ported yet: an identity directory on a disk that
+      # ignores case could commit as the wrong identity (ADR 0043).
+      [[ ${1:-write} == read ]] \
+        || die "on macOS the experiment only reads for now (--dry-run, --check, ./doctor): the modules are not ported yet (docs/adr/0043-macos.md)"
       ;;
     *) die "unsupported system: $(uname -s) (supported: Linux; macOS experimental — docs/adr/0043-macos.md)" ;;
   esac
@@ -37,9 +44,18 @@ platform_require() {
 # file_mode <path> — permission bits in octal, e.g. 600; empty if missing.
 file_mode() {
   case $_PLATFORM_OS in
-    darwin) stat -f %Lp -- "$1" 2>/dev/null ;;
+    darwin) _darwin_mode -f "$1" ;;
     *) stat -c %a -- "$1" 2>/dev/null ;;
   esac
+}
+
+# _darwin_mode <-f|-Lf> <path> — like GNU %a: the special bits (setuid,
+# setgid, sticky; BSD %Mp) and the permissions (%Lp), no leading 0: 640, 2750.
+_darwin_mode() {
+  local m
+  m=$(stat "$1" '%Mp%Lp' -- "$2" 2>/dev/null) || return 1
+  m=${m#0}
+  printf '%s\n' "${m:-0}"
 }
 
 # file_owner <path> — numeric uid of the owner; empty if missing.
@@ -54,7 +70,11 @@ file_owner() {
 # (stat -L), e.g. "1000 600"; empty if missing.
 file_owner_mode() {
   case $_PLATFORM_OS in
-    darwin) stat -L -f '%u %Lp' -- "$1" 2>/dev/null ;;
+    darwin)
+      local u
+      u=$(stat -L -f %u -- "$1" 2>/dev/null) || return 1
+      printf '%s %s\n' "$u" "$(_darwin_mode -Lf "$1")"
+      ;;
     *) stat -L -c '%u %a' -- "$1" 2>/dev/null ;;
   esac
 }
@@ -62,7 +82,9 @@ file_owner_mode() {
 # login_shell [user] — the user's login shell, from the account database.
 login_shell() {
   case $_PLATFORM_OS in
-    darwin) dscl . -read "/Users/${1:-$(id -un)}" UserShell 2>/dev/null | awk '{ print $2 }' ;;
+    # Directory services (local and network accounts), one "shell: …" line,
+    # spaces and all.
+    darwin) dscacheutil -q user -a name "${1:-$(id -un)}" 2>/dev/null | sed -n 's/^shell: //p' | head -n 1 ;;
     *) getent passwd "${1:-$(id -un)}" | cut -d: -f7 ;;
   esac
 }
@@ -95,12 +117,15 @@ lock_fd() {
       # flock(2), on the same open file: it stays held while this shell keeps
       # the descriptor open, after perl exits.
       command -v perl >/dev/null || return 2
-      perl -MFcntl=:flock -e '
+      # Busy (EWOULDBLOCK): wait and retry; any other error (a file system
+      # without locks): 4 at once, not a misleading timeout.
+      perl -MFcntl=:flock -MErrno -e '
         my ($fd, $mode, $wait) = @ARGV;
         open(my $fh, ">&=", $fd) or exit 3;
         my $op = ($mode eq "-s" ? LOCK_SH : LOCK_EX) | LOCK_NB;
         for (my $t = 0; $t <= $wait * 10; $t++) {
           exit 0 if flock($fh, $op);
+          exit 4 unless $!{EWOULDBLOCK};
           select(undef, undef, undef, 0.1);
         }
         exit 1;' "$2" "$flag" "$3"
@@ -117,7 +142,13 @@ lock_fd() {
 copy_exact() {
   case $_PLATFORM_OS in
     darwin)
-      [[ ! -d $2 ]] || return 1 # BSD cp has no -T: refuse instead of copying into it
+      # BSD cp has no -T: refuse a directory rather than copy into it. (A
+      # dangling link at <dst> would be written through: callers pass a path
+      # that does not exist yet.)
+      if [[ -d $2 ]]; then
+        echo "copy_exact: $2 is a directory; not copying into it" >&2
+        return 1
+      fi
       cp -P -p -- "$1" "$2"
       ;;
     *) cp -P -p -T -- "$1" "$2" ;;
@@ -129,8 +160,11 @@ copy_exact() {
 move_into_place() {
   case $_PLATFORM_OS in
     darwin)
-      [[ -L $2 || ! -d $2 ]] || return 1 # a real directory: never move into it
-      mv -f -h -- "$1" "$2"              # -h: a link at <dst> is replaced, not followed
+      if [[ -d $2 && ! -L $2 ]]; then # a real directory: never move into it
+        echo "move_into_place: $2 is a directory; not moving $1 into it" >&2
+        return 1
+      fi
+      mv -f -h -- "$1" "$2" # -h: a link at <dst> is replaced, not followed
       ;;
     *) mv -f -T -- "$1" "$2" ;;
   esac

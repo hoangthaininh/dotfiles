@@ -208,4 +208,4 @@ A new module: [docs/modules.md](docs/modules.md).
 
 ## Supported platforms
 
-Ubuntu 26.04 LTS, tested in CI. Other Linux systems with OpenSSH ≥ 9.4, Git ≥ 2.36, zsh 5.9 and tmux ≥ 3.3 should work. macOS is out of scope ([ADR 0010](docs/adr/0010-supported-platforms.md)).
+Ubuntu 26.04 LTS, tested in CI. Other Linux systems with OpenSSH ≥ 9.4, Git ≥ 2.36, zsh 5.9 and tmux ≥ 3.3 should work. macOS 15 or later on Apple silicon is an experiment in progress: tested in CI, opt-in, and read-only (dry runs, checks, the doctor) until its modules are ported ([ADR 0043](docs/adr/0043-macos.md)).

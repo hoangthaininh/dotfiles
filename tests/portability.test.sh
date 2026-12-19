@@ -11,7 +11,7 @@ source "$(dirname -- "$0")/helpers.sh"
 
 # One rule per index: the pattern (bash ERE), why it is not portable, what to use.
 PATS=(
-  '(^|[^[:alnum:]_-])stat( +-[a-zA-Z]+)* +(-[a-zA-Z]*c|--format|--printf)'
+  '(^|[^[:alnum:]_-])stat( +-{1,2}[a-zA-Z-]+)* +(-[a-zA-Z]*c|--format|--printf)'
   '(^|[^[:alnum:]_-])date( +-[a-zA-Z]+)* +(-[a-zA-Z]*d|--date)'
   'getent '
   '(^|[^[:alnum:]_-])flock([^[:alnum:]_-]|$)'
@@ -23,9 +23,9 @@ PATS=(
   '(^|[^[:alnum:]_-])(cp|mv|ln) ([^|;&]* )?-[a-zA-Z]*T'
   '(^|[^[:alnum:]_-])timeout '
   '(^|[^[:alnum:]_-])nproc([^[:alnum:]_-]|$)'
-  '(^|[^[:alnum:]_-])xargs( +-[a-zA-Z0-9]+)* +(-[a-zA-Z]*r|--no-run-if-empty)'
-  '(^|[^[:alnum:]_-])sed [^|]*\\[|]' # a GNU BRE alternation, \| (BSD sed has none: sed -E with |)
-  'paste -s'                         # special: the call must end with the operand -, or name a file
+  '(^|[^[:alnum:]_-])xargs( +[^ |;&]+)* +(-[a-zA-Z]*r|--no-run-if-empty)'
+  '(^|[^[:alnum:]_-])sed .*\\[|]' # a GNU BRE alternation, \| (BSD sed has none: sed -E with |)
+  'paste -s'                      # special: the call must end with the operand -, or name a file
 )
 WHYS=('GNU stat (BSD: stat -f)' 'GNU date (BSD: date -j -f)' 'not on macOS' 'util-linux only'
   'GNU coreutils (macOS: shasum -a 256)' 'GNU sort' 'GNU find' 'GNU readlink'
@@ -44,9 +44,10 @@ scan() {
     n=0
     while IFS= read -r line || [[ -n $line ]]; do
       n=$((n + 1))
-      [[ $line =~ ^[[:space:]]*(#|$) ]] && continue  # a comment explains; it is not code
-      [[ $line == *'# portability: '* ]] && continue # data, not a call: said on the line itself
-      code=${line%%[[:space:]]#*}                    # nor is a trailing one…
+      [[ $line =~ ^[[:space:]]*(#|$) ]] && continue # a comment explains; it is not code
+      # Data, not a call, said on the line itself: tests only, never engine code.
+      [[ $f == */tests/*.test.sh && $line == *'# portability: '* ]] && continue
+      code=${line%%[[:space:]]#*} # nor is a trailing one…
       q=${code//[!\'\"]/}
       ((${#q} % 2 == 0)) || code=$line # …unless that # is inside quotes
       for i in "${!PATS[@]}"; do
@@ -93,7 +94,13 @@ EOF
 # A GNU option after another option is still found (stat -L -c hid in lib/env.sh).
 # shellcheck disable=SC2016  # literal code for the scanner
 printf '%s\n' 'o=$(stat -L -c %u f)' 'd=$(date -u -d @0)' 's=$(sort -u -V f)' 'r=$(readlink -n -e x)' 'sed -E -i "s/a/b/" f' >"$fx.3"
-assert_eq "$(scan "$fx.3" | grep -c .)" 5 "GNU options after other options"
+# shellcheck disable=SC2016  # literal code for the scanner
+printf '%s\n' 'o=$(stat --dereference -c %u f)' 'xargs -n 1 -r echo <f' "sed -n 's|a|b|;s/\\(x\\|y\\)//p' f" >>"$fx.3"
+assert_eq "$(scan "$fx.3" | grep -c .)" 8 "GNU options after other options, long ones, and options with values"
+# The data marker works in tests only: in engine code it hides nothing.
+# shellcheck disable=SC2016  # literal code for the scanner
+printf '%s\n' 'm=$(stat -c %a f) # portability: trying to hide it' >"$fx.4"
+assert_eq "$(scan "$fx.4" | grep -c .)" 1 "the marker is not honoured outside tests"
 # A " #" inside quotes does not hide the code after it.
 printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
 assert_eq "$(scan "$fx.2" | grep -c .)" 1 "a # in quotes does not end the code"

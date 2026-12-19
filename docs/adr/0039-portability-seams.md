@@ -1,6 +1,6 @@
 # 0039. Portability seams for macOS
 
-- Status: Accepted
+- Status: Accepted; amended by 0042 (what the first audit missed) and 0043 (macOS runs, experimentally)
 - Date: 2026-12-19
 
 ## Context

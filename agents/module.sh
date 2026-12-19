@@ -138,7 +138,9 @@ module_doctor() {
         fi
       done
       mode=$(file_mode "$s")
-      if ((8#$mode & 8#002)); then fail "$(tildify "$s") is world-writable (mode $mode): anyone could grant permissions"; else pass "$(tildify "$s") is not world-writable"; fi
+      if [[ -L $s ]]; then
+        fail "$(tildify "$s") is a link: its permissions are those of what it points to — ./install agents"
+      elif ((8#$mode & 8#002)); then fail "$(tildify "$s") is world-writable (mode $mode): anyone could grant permissions"; else pass "$(tildify "$s") is not world-writable"; fi
     fi
   fi
   check_result

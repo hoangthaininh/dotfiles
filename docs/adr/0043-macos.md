@@ -22,9 +22,9 @@ Beyond the seams, macOS brings:
 - **Which macOS:** macOS 15 or later on Apple silicon. That is what the CI runner (`macos-15`) is, so everything claimed is tested. Intel Macs and older releases are not supported.
 - **Which ssh:** Apple's, for its Keychain integration. The doctor checks that its version understands `Tag` / `Match tagged`. It does not switch to another ssh by itself.
 - **Experimental:**
-  - On macOS, `install`, `doctor` and `restore` run only with `DOTFILES_EXPERIMENTAL_MACOS=1`, until a person has set up a real Mac with the engine (the acceptance test, by hand).
-  - Without it, they refuse and say how to opt in.
-  - Every darwin branch is tested on the macOS runner before it is merged (ADR 0039).
+  - On macOS, the engine runs only with `DOTFILES_EXPERIMENTAL_MACOS=1`, until a person has set up a real Mac with it (the acceptance test, by hand). Without it, it refuses and says how to opt in.
+  - **Until the modules are ported (P4.2), the experiment only reads:** dry runs, `--check`, `./doctor`, `./restore --list`. Every command that writes refuses with the reason: `./install`, `./restore`, and `dotfiles update` / `identity add|register|remove`. An identity directory on a disk that ignores case could otherwise commit as the wrong identity.
+  - The darwin branches run on the macOS runner before they are merged (ADR 0039). Some paths are reasoned, not yet run, and are listed under Evidence.
 - **Milestones:**
   - P4.0: the seams' darwin branches and a macOS CI job.
   - P4.1: a bootstrap that starts under bash 3.2, then Homebrew.
@@ -43,4 +43,22 @@ Beyond the seams, macOS brings:
 
 ## Evidence
 
-The macOS CI job (`make ci-macos` on `macos-15`). `tests/platform.test.sh` runs there too, and it also checks the refusal without the opt-in and the opt-in itself (with a fake `uname`, on Linux).
+The macOS CI job (`make ci-macos` on `macos-15`). `tests/platform.test.sh` runs there and checks the following on the real system:
+
+- the file modes, the special bits included;
+- the owner;
+- the login shell, against the account database (`getent` / `dscacheutil`);
+- the hash and the date;
+- a lock held by another process that times out;
+- that a failing lock tool stops the run.
+
+With a fake `uname`, it also checks the refusal without the opt-in, reading with it, and that a write is refused.
+
+`tests/lib.test.sh` runs there too. It covers `copy_exact` (a link copied as a link) and `move_into_place` (a link to a directory replaced, not followed).
+
+Not yet run on a Mac, only reasoned:
+
+- the lock's error path (a file system without locks, exit 4);
+- the two refusals of `copy_exact` / `move_into_place`;
+- `dscacheutil` for a network account;
+- `ps -E` missing a process started with an empty environment.

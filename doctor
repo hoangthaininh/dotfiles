@@ -52,7 +52,7 @@ done
 
 ((${#mods[@]})) || mods=("${DEFAULT_MODULES[@]}")
 check_modules "${mods[@]}"
-platform_require
+platform_require read
 
 NO_SYSTEMD=${NO_SYSTEMD:-0}
 export NO_SYSTEMD # install --check and the module doctors both honour it

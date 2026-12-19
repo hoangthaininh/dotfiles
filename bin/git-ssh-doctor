@@ -97,6 +97,7 @@ expect_keys() {
 }
 
 parse_args() {
+  platform_require read
   local a
   for a; do
     case $a in
