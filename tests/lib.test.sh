@@ -173,7 +173,10 @@ out=$("$r/install" --deps nodeps) || fail "--deps failed for a module without pa
 assert_eq "$out" "" "no packages: an empty list"
 out=$("$r/install" --deps --headless deskonly) || fail "--deps --headless failed for a desktop-only module"
 assert_eq "$out" "" "only desktop packages, headless: an empty list"
-[[ " $deps " == *" zsh "* && " $deps " == *" git "* ]] || fail "--deps misses core packages"
+case $(uname -s) in # macOS has its own zsh and git: Homebrew's list has neither
+  Darwin) [[ " $deps " == *" starship "* && " $deps " == *" fzf "* ]] || fail "--deps misses core packages: $deps" ;;
+  *) [[ " $deps " == *" zsh "* && " $deps " == *" git "* ]] || fail "--deps misses core packages: $deps" ;;
+esac
 case $(uname -s) in
   Darwin) assert_eq "$("$REPO/install" --deps tmux)" "tmux" "--deps for named modules (Homebrew: pbcopy is macOS's own)" ;;
   *) assert_eq "$("$REPO/install" --deps tmux)" "tmux wl-clipboard" "--deps for named modules" ;;

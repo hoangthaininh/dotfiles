@@ -275,19 +275,19 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 
 ## Modules
 
-`./install` and `./doctor` run them in this order when none is named. Packages are installed by the bootstrap or by hand (`sudo apt install -y $(./install --deps)`; `--headless` leaves out the desktop-only ones), never by `./install`.
+`./install` and `./doctor` run them in this order when none is named. Packages are installed by the bootstrap or by hand, never by `./install`: on Ubuntu `sudo apt install -y $(./install --deps)` (`--headless` leaves out the desktop-only ones), on macOS (experimental) `brew install $(./install --deps)`.
 
-| Module | What it manages | Packages | Desktop only |
-|---|---|---|---|
-| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent | openssh-client |  |
-| `git` | Git: defaults, SSH commit signing, fail-closed identity, delta as the pager | git git-delta |  |
-| `identity` | Per-directory identities: email, SSH key route, signing key, allowed signers | git openssh-client gh |  |
-| `zsh` | Zsh: layered config, lazy nvm, fzf/zoxide/direnv/eza/bat, deferred ZLE plugins | zsh zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd-find |  |
-| `starship` | Starship prompt: any-font, theme-following, shows the repo's git identity | starship |  |
-| `tmux` | tmux: Ctrl-Space prefix, splits keep the directory, clipboard, F12 nesting, tmux-project | tmux | wl-clipboard |
-| `secrets` | Secrets: age-encrypted .env files loaded by direnv, never written in plaintext | direnv age |  |
-| `agents` | AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged | jq |  |
-| `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin |
+| Module | What it manages | Packages (Ubuntu) | Desktop only | Packages (macOS, Homebrew) |
+|---|---|---|---|---|
+| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent | openssh-client |  | (macOS has them) |
+| `git` | Git: defaults, SSH commit signing, fail-closed identity, delta as the pager | git git-delta |  | git-delta |
+| `identity` | Per-directory identities: email, SSH key route, signing key, allowed signers | git openssh-client gh |  | gh |
+| `zsh` | Zsh: layered config, lazy nvm, fzf/zoxide/direnv/eza/bat, deferred ZLE plugins | zsh zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd-find |  | zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd |
+| `starship` | Starship prompt: any-font, theme-following, shows the repo's git identity | starship |  | starship |
+| `tmux` | tmux: Ctrl-Space prefix, splits keep the directory, clipboard, F12 nesting, tmux-project | tmux | wl-clipboard | tmux |
+| `secrets` | Secrets: age-encrypted .env files loaded by direnv, never written in plaintext | direnv age |  | direnv age |
+| `agents` | AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged | jq |  | jq |
+| `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin | (macOS has them) |
 
 ## Keys
 

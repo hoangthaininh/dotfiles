@@ -4,7 +4,7 @@
 #
 # Usage: tools/gen-reference > docs/reference.md   (make reference)
 # tests/reference.test.sh fails when docs/reference.md differs from this output.
-# Reads the files only: no command is run except ./install --list (read-only).
+# Reads the files only; no command is run.
 set -euo pipefail
 shopt -s inherit_errexit
 cd -- "$(dirname -- "$0")/.."
@@ -46,17 +46,25 @@ command_ tools/acceptance "Sets a release up as the README says, before it is pu
 cat <<'MD'
 ## Modules
 
-`./install` and `./doctor` run them in this order when none is named. Packages are installed by the bootstrap or by hand (`sudo apt install -y $(./install --deps)`; `--headless` leaves out the desktop-only ones), never by `./install`.
+`./install` and `./doctor` run them in this order when none is named. Packages are installed by the bootstrap or by hand, never by `./install`: on Ubuntu `sudo apt install -y $(./install --deps)` (`--headless` leaves out the desktop-only ones), on macOS (experimental) `brew install $(./install --deps)`.
 
-| Module | What it manages | Packages | Desktop only |
-|---|---|---|---|
+| Module | What it manages | Packages (Ubuntu) | Desktop only | Packages (macOS, Homebrew) |
+|---|---|---|---|---|
 MD
-./install --list | awk '
-  /^[a-z]/ { if (m != "") row(); m = $1; sub(/^[a-z-]+ +/, ""); d = $0; p = ""; x = ""; next }
-  /^ +deps: / { sub(/^ +deps: /, ""); p = $0; next }
-  /^ +desktop only: / { sub(/^ +desktop only: /, ""); x = $0; next }
-  function row() { gsub(/\|/, "\\|", d); printf "| `%s` | %s | %s | %s |\n", m, d, p, x }
-  END { if (m != "") row() }'
+# From the module files themselves, in lib/modules.sh's order: the same page
+# whatever system generates it (./install --list prints this system's names).
+# shellcheck source=../lib/modules.sh
+source lib/modules.sh
+for m in "${DEFAULT_MODULES[@]}"; do
+  (
+    MODULE_DESC="" MODULE_DEPS=() MODULE_DEPS_DESKTOP=() MODULE_DEPS_BREW=()
+    # shellcheck source=/dev/null
+    source "$m/module.sh"
+    d=${MODULE_DESC//|/\\|}
+    # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
+    printf '| `%s` | %s | %s | %s | %s |\n' "$m" "$d" "${MODULE_DEPS[*]}" "${MODULE_DEPS_DESKTOP[*]}" "${MODULE_DEPS_BREW[*]:-(macOS has them)}"
+  )
+done
 
 # --- Keys: from the configuration itself -------------------------------------------------
 cell() {
