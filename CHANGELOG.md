@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-19
+
 ### Added
 
 - macOS (15 or later, Apple silicon) is now an experiment, not a refusal (ADR 0043): the engine's system-specific parts have macOS versions, tested on a macOS CI runner. With `DOTFILES_EXPERIMENTAL_MACOS=1`, the engine only READS there for now (dry runs, `--check`, `./doctor`); everything that writes refuses until its modules are ported. Nothing is set up on a Mac yet.
@@ -157,7 +159,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.6...v0.2.7
