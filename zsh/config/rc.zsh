@@ -1,7 +1,8 @@
 # ~/.config/zsh/rc.zsh — interactive shells, via the managed block in ~/.zshrc.
-# Loads rc.d/*.zsh in name order. Machine-local lines live in ~/.zshrc, BELOW
-# the block, and therefore run after everything here except the ZLE plugins
-# (rc.d/90-plugins.zsh defers them to the first prompt).
+# Loads rc.d/*.zsh in name order, then your profile's zsh/rc.d (ADR 0040).
+# Machine-local lines live in ~/.zshrc, BELOW the block, and therefore run
+# after everything here except the ZLE plugins (rc.d/90-plugins.zsh defers
+# them to the first prompt). So: engine, then profile, then this machine.
 
 autoload -Uz add-zsh-hook
 
@@ -11,3 +12,4 @@ autoload -Uz add-zsh-hook
     source "$f"
   done
 }
+[[ -r $HOME/.config/dotfiles/zsh/rc.zsh ]] && source "$HOME/.config/dotfiles/zsh/rc.zsh"

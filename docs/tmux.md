@@ -108,6 +108,7 @@ Without F12, Ctrl-b Ctrl-b also reaches an inner tmux whose prefix is Ctrl-b.
 | Change | Where |
 |---|---|
 | Shared by every machine | `tmux/tmux.conf`, then prefix r |
+| Yours, on every machine | Your profile's `tmux/*.conf`, with `[shell] enabled = true` in its `profile.conf`; then `./install tmux` and prefix r ([ADR 0040](adr/0040-profile-shell-code.md)) |
 | This machine only | `~/.config/tmux/local.conf` (loaded last, so it wins) |
 
 Array options (`terminal-features`, `update-environment`) use fixed indexes (`[90]`) so that a reload does not append duplicates.

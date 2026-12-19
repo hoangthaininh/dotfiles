@@ -10,3 +10,6 @@ skip_global_compinit=1
 typeset -U path PATH
 path=("$HOME/.local/bin" $path)
 export PATH
+
+# Your profile's environment (zsh/env.d, ADR 0040), listed by ./install zsh.
+[[ -r $HOME/.config/dotfiles/zsh/env.zsh ]] && source "$HOME/.config/dotfiles/zsh/env.zsh"

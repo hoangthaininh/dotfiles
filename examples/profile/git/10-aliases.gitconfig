@@ -1,0 +1,4 @@
+# Aliases only: anything else (user.*, url.*, include…) stops the install.
+[alias]
+	st = status --short --branch
+	lg = log --oneline --graph --decorate -20

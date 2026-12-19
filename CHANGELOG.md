@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- Your shell, tmux and git aliases in your profile (ADR 0040): `zsh/env.d/*.zsh`, `zsh/rc.d/*.zsh`, `tmux/*.conf` and `git/*.gitconfig` (aliases only), with `linux/` subdirectories, read after the engine's configuration and before the machine's own. Only your own layer, the last in `PROFILE_PATH`, may add them, with `[shell] enabled = true` in its `profile.conf` (profile schema 2). Git files may hold `[alias]` only and are checked, then copied; anything else stops the install.
+
+### Upgrading
+
+- Nothing to do for a schema 1 profile. To use the new files, set `schema = 2` and `[shell] enabled = true` in your profile's `profile.conf`, add the files, and run `./install`. A schema 2 profile needs this engine version or newer, on every machine that uses it.
+
 ## [0.2.6] - 2026-12-19
 
 ### Fixed

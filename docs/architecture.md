@@ -116,6 +116,8 @@ One registry entry per identity generates all of it, so the key that pushes, the
 | `~/.claude/settings.json` | merged: repo keys over your own, 600 | agents, you, Claude Code |
 | `~/.config/systemd/user/dotfiles-healthcheck.*` | rendered / linked | healthcheck |
 | `~/.config/dotfiles/local.env` | machine-local | you, `./install` prompts |
+| `~/.config/dotfiles/zsh/{env,rc}.zsh`, `~/.config/dotfiles/tmux/layers.conf` | rendered: lists of your profile's files, read in place | zsh, tmux |
+| `~/.config/git/layers.gitconfig` | rendered: your profile's git aliases, checked and copied | git |
 | `~/.local/state/dotfiles/` | state: backups, lock, health check reports | install, restore, health check |
 
 ## Extension points

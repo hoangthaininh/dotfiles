@@ -13,7 +13,11 @@
 #   local.env.example             the local.env names this layer needs
 #   agents/instructions.md        rules for AI agents (agents module)
 #   agents/claude-settings.json   Claude Code settings to merge (agents module)
-#   profile.conf                  [profile] schema = N; [workspace] root = ~/…
+#   profile.conf                  [profile] schema = N; [workspace] root = ~/…;
+#                                 [shell] enabled = true (schema 2)
+#   zsh/env.d/*.zsh, zsh/rc.d/*.zsh, tmux/*.conf, git/*.gitconfig
+#                                 your shell, tmux and git aliases (ADR 0040):
+#                                 only from YOUR layer, the last one
 #
 # PROFILE_PATH (environment, else local.env) lists the layers, base first,
 # separated by ':' — e.g. an organisation's profile, then your own:
@@ -28,13 +32,15 @@
 
 # The profile format this engine reads (ADR 0035). A layer that declares a newer
 # schema is refused: an older engine must not half-understand newer data.
-PROFILE_SCHEMA=1
+# 2 adds [shell] (ADR 0040); a schema 1 profile is read as before.
+PROFILE_SCHEMA=2
 
 # _profile_conf_check <layer dir> — profile.conf holds only what this engine knows.
 _profile_conf_check() {
-  local f=$1/profile.conf k v
+  local f=$1/profile.conf k v schema
   [[ -f $f ]] || return 0
   git config -f "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
+  schema=$(git config -f "$f" --get profile.schema 2>/dev/null || echo 1)
   while IFS= read -r k; do
     case $k in
       profile.schema)
@@ -46,7 +52,11 @@ _profile_conf_check() {
         v=$(git config -f "$f" --get workspace.root)
         valid_home_path "$v" || die "$f: workspace.root must be ~/… or absolute, without . or .., quotes or control characters"
         ;;
-      *) die "$f: unknown setting '$k' (known: profile.schema, workspace.root)" ;;
+      shell.enabled)
+        if [[ ! $schema =~ ^[0-9]+$ ]] || ((schema < 2)); then die "$f: [shell] needs [profile] schema = 2"; fi
+        git config -f "$f" --type=bool --get shell.enabled >/dev/null 2>&1 || die "$f: shell.enabled must be true or false"
+        ;;
+      *) die "$f: unknown setting '$k' (known: profile.schema, workspace.root, shell.enabled)" ;;
     esac
   done < <(git config -f "$f" --name-only --list 2>/dev/null)
   return 0
@@ -124,6 +134,35 @@ profile_files() {
       printf '%s\n' "$f"
     done
   done <<<"$dirs"
+}
+
+# profile_shell_files <dir> <extension> — the files a profile adds to shell,
+# tmux or git config (ADR 0040): <dir>/*.<ext>, then <dir>/<os>/*.<ext>, from
+# YOUR layer only — the last in PROFILE_PATH, owned by you, with [shell]
+# enabled = true. They run in every shell: an organisation's layer (earlier
+# in PROFILE_PATH) must not add them, so its files are ignored, with a warning.
+profile_shell_files() {
+  local sub=$1 ext=$2 dirs d last os f
+  dirs=$(profile_dirs) || exit 1
+  last=${dirs##*$'\n'}
+  while IFS= read -r d; do
+    [[ $d != "$last" && -d $d/$sub ]] || continue
+    log_warn "$(profile_rel "$d")/$sub ignored: only your own layer, the last in PROFILE_PATH, may add shell code (ADR 0040)"
+  done <<<"$dirs"
+  [[ -d $last/$sub ]] || return 0
+  if [[ $(git config -f "$last/profile.conf" --type=bool --get shell.enabled 2>/dev/null) != true ]]; then
+    log_warn "$(profile_rel "$last")/$sub ignored: add [shell] enabled = true (and schema = 2) to its profile.conf to use it"
+    return 0
+  fi
+  [[ $(file_owner "$last") == "$EUID" ]] || die "$(profile_rel "$last")/$sub: shell code is read only from a layer you own"
+  os=$(platform_os)
+  for f in "$last/$sub"/*."$ext" "$last/$sub/$os"/*."$ext"; do
+    [[ -e $f || -L $f ]] || continue
+    valid_layer_file_name "${f##*/}" || die "$(profile_rel "$f"): a name of letters, digits, . _ - (starting with a letter or digit)"
+    [[ -f $f && ! -L $f ]] || die "$(profile_rel "$f"): must be a regular file, not a link"
+    quotable_path "$f" || die "$(profile_rel "$f"): its path may hold only letters, digits, space and / . _ + @ -"
+    printf '%s\n' "$f"
+  done
 }
 
 # profile_list <array-name> <relative glob> — profile_files into an array;

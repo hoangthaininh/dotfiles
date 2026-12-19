@@ -76,3 +76,18 @@ safe_path_chars() { [[ $1 != *[\"\\[:cntrl:]]* ]]; }
 valid_home_path() {
   [[ $1 == '~/'* || $1 == /* ]] && no_dot_components "$1" && safe_path_chars "$1"
 }
+
+# A file a profile layer adds to shell, tmux or git config (ADR 0040): a
+# plain name, e.g. 10-aliases.zsh.
+valid_layer_file_name() {
+  local LC_ALL=C
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+
+# A path written inside single quotes in generated zsh or tmux config: letters,
+# digits, space and / . _ + @ - only (no quote, $, backslash or control
+# character can change what it means).
+quotable_path() {
+  local LC_ALL=C
+  [[ $1 =~ ^[A-Za-z0-9/._+@\ -]+$ ]]
+}

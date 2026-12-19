@@ -70,7 +70,7 @@ assert_contains "$out" "ignored, not used by this repo" "the dropped layer's loc
 # --- profile.conf: schema and workspace root (ADR 0035) ---------------------------------
 lay=$(t_tmpdir)
 mkdir -p "$lay/identity"
-printf '[profile]\n\tschema = 2\n' >"$lay/profile.conf"
+printf '[profile]\n\tschema = 3\n' >"$lay/profile.conf"
 refuse "needs a newer engine" "$lay:examples/profile"
 printf '[profile]\n\tschema = 1\n[workspace]\n\troot = ~/Workspace\n\tcolour = blue\n' >"$lay/profile.conf"
 refuse "unknown setting 'workspace.colour'" "$lay:examples/profile"

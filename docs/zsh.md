@@ -115,10 +115,12 @@ Details and alternatives: [ADR 0015](adr/0015-node-version-per-directory.md).
 | Change | Where |
 |---|---|
 | Shared by every machine | A file in `zsh/config/rc.d/` (pick the number for its load order). It is live in new shells immediately — `~/.config/zsh` is a symlink. |
+| Yours, on every machine (aliases, `EDITOR`) | Your profile: `zsh/rc.d/*.zsh` (interactive) or `zsh/env.d/*.zsh` (every zsh), with `[shell] enabled = true` in its `profile.conf`; then `./install zsh`. Edits apply to new shells; a new or removed file needs the install. Your own layer only ([ADR 0040](adr/0040-profile-shell-code.md)) |
 | Must be available to scripts (non-interactive) | `zsh/config/env.zsh`: environment only, no output, no subprocesses |
 | This machine only | `~/.zshrc` below the managed block |
 | A secret | Not in any shell file: a project `.envrc` (direnv) or the desktop keyring |
 
+Load order: the engine's `rc.d`, then your profile's `zsh/rc.d` (and `zsh/rc.d/linux/`), then this machine's `~/.zshrc`; the later one wins.
 Never edit inside the managed block; `./install` rewrites it.
 Run `make check` before committing: `zsh -n` lints every `.zsh` file, and the tests start real shells in an isolated `$HOME`.
 
