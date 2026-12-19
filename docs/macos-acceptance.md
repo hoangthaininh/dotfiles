@@ -3,13 +3,13 @@
 The steps a person runs on a real Mac before macOS leaves "experimental" (ADR 0043, 0046).
 CI runs every test on a macOS runner. What it cannot run is below: the Keychain dialog, launchd in a login session, a notification on screen, and Homebrew's installer on a new Mac.
 
-It takes about 45 minutes. It uses the **fictional example profile**, so no private repository or account is needed, and nothing is sent to GitHub.
+It takes about 45 minutes. It uses the **fictional example profile**, so no private repository or account is needed, and no account or private data is sent anywhere. (The online check does contact GitHub, with the example's public keys only.)
 
 ## Before you start
 
 - A Mac with macOS 15 or later on Apple silicon (Apple menu → About This Mac).
 - An administrator account: Homebrew's installer asks for its password.
-- A Mac you can change: a new user account is best (System Settings → Users & Groups). A rented or throwaway Mac needs no cleanup.
+- **A new user account** for the test (System Settings → Users & Groups → Add User, as an administrator), or a rented or throwaway Mac. The engine changes the account's ssh, git and shell configuration; deleting the account afterwards is the cleanup.
 - Terminal.app. Write down the result of each step: **pass**, or **fail** with what you saw.
 
 ## 1. Bootstrap
@@ -21,13 +21,13 @@ DOTFILES_EXPERIMENTAL_MACOS=1 bash <(curl -fsSL https://github.com/hoangthaininh
 
 Expected, in order:
 
-1. It says `macOS: experimental (ADR 0043)` and the release it verified.
-2. If the Xcode command line tools are missing: a window offers to install them, and the bootstrap stops. Install them, then run the **same command** again.
-3. Homebrew's installer asks for your password, then installs Homebrew, bash and the packages. The bootstrap restarts itself under bash 5, without downloading again.
+1. If the Xcode command line tools are missing: a window offers to install them, and the bootstrap stops. Install them, then run the **same command** again.
+2. Homebrew's installer asks for your password, then installs Homebrew and bash. The bootstrap restarts itself under bash 5, without downloading again.
+3. It says `macOS: experimental (ADR 0043)`, installs the packages, then `engine: vX.Y.Z (signature verified)`.
 4. For each identity (`personal`, `globex`), a new SSH key is made, and it asks for a passphrase. Choose one and remember it. `./install` asks for each identity's e-mail: any made-up address works (`me@example.com`).
-5. The GitHub registration step is listed at the end as left for you. Skip it: the example accounts do not exist.
-6. The login shell becomes `/bin/zsh` (it may ask for your password).
-7. It ends with `doctor: all good`.
+5. It asks whether to add each key to a GitHub account: answer **n** (the example accounts do not exist).
+6. The login shell is `/bin/zsh` already on a new account: nothing to do there.
+7. It ends with `Done` (not "Done — the doctor reported problems"), then "left for you" lines (the GitHub registration). No step reports an error.
 
 **If it stops anywhere:** run the same command again. Every step resumes. Note the step and the message.
 
@@ -54,16 +54,25 @@ Then `cd ~ && git init -q /tmp/x && git -C /tmp/x commit --allow-empty -m x`. It
 
 ## 4. The Keychain
 
-The example keys are not registered on GitHub, so authentication fails. The test is only whether you are asked for the passphrase.
+ssh asks for a passphrase only when a server accepts the key, and GitHub does not know the example keys. So this Mac is the server: turn on **Remote Login** (System Settings → General → Sharing), then let the `personal` key in:
 
-1. `ssh -T git@github.com`. It asks for the `personal` key's passphrase once, then says `Permission denied (publickey)`. That is expected.
-2. Run it again. It must **not** ask: the key is in the agent.
+```bash
+cat ~/.ssh/id_ed25519_personal.pub >>~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+ssh -i ~/.ssh/id_ed25519_personal localhost echo connected
+```
+
+(`-i`: the configuration offers no key to a host it does not know, by design.)
+
+1. The first time, ssh asks whether to trust `localhost`'s host key: answer `yes`. Then it asks for the `personal` key's passphrase, once, and prints `connected`.
+2. Run the same `ssh` command again. It must **not** ask: the key is in the agent.
 3. Log out and log in again (Apple menu → Log Out), then run it a third time. It must **not** ask: the passphrase comes from the Keychain.
 4. Keychain Access app → search `id_ed25519_personal`: an entry exists.
 
+Then turn Remote Login off again.
+
 ## 5. tmux and the clipboard
 
-`tmux`, then `echo hello-clipboard`. Enter copy mode (`Ctrl-Space [`), select the line (`v`, move, `y`), leave tmux (`exit`), then run `pbpaste`.
+`tmux`, then `echo hello-clipboard`. Enter copy mode (`Ctrl-Space [`, or `Ctrl-b [` if macOS takes Ctrl-Space to switch input sources), select the line (`v`, move, `y`), leave tmux (`exit`), then run `pbpaste`.
 Expected: `hello-clipboard`.
 
 ## 6. The monthly check (launchd)
@@ -83,8 +92,9 @@ launchctl kickstart gui/$(id -u)/dotfiles.healthcheck
 
 Expected:
 
-- within a minute, a notification "dotfiles doctor: 0 FAIL, 1 WARN …";
-- `cat ~/.local/state/dotfiles/healthcheck/last.status` shows a fresh time and `0 0 1`.
+- within a minute or two, a notification "dotfiles doctor: N FAIL, M WARN (online)". The FAILs are expected: the online checks find no GitHub login for the example's made-up accounts;
+- `grep -c tmux.conf ~/.local/state/dotfiles/healthcheck/last.log` prints at least `1`: the planted problem was found;
+- `cat ~/.local/state/dotfiles/healthcheck/last.status` starts with the time of the run, in seconds: `date -r <that number>` shows it.
 
 If macOS asks whether "Script Editor" or "osascript" may send notifications, allow it, and note that it asked.
 
@@ -111,11 +121,7 @@ Run the command below, then send `~/Desktop/dotfiles-acceptance.txt` together wi
 
 Never send anything from `~/.ssh` except `*.pub` files.
 
-## Cleanup (a Mac you keep)
+## Cleanup
 
-```bash
-launchctl bootout gui/$(id -u)/dotfiles.healthcheck
-rm -f ~/Library/LaunchAgents/dotfiles.healthcheck.plist
-```
-
-Then delete the test user account, or remove `~/Workspace/personal/dotfiles`, `~/.config/dotfiles` and the keys `~/.ssh/id_ed25519_personal*` and `~/.ssh/id_ed25519_globex*` by hand. Homebrew can stay.
+Delete the test user account (System Settings → Users & Groups), with its home folder. Homebrew can stay.
+Removing the engine by hand from an account you keep is not supported: `./restore` puts back what one run replaced, it does not uninstall.
