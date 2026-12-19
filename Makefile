@@ -25,6 +25,8 @@ lint: ## shellcheck + shfmt (bash), zsh -n (zsh); fails if a tool is missing
 	@files=$$($(BASH_FILES)); zfiles=$$($(ZSH_FILES)); \
 	  shellcheck $$files && shfmt -d $(SHFMT_FLAGS) $$files \
 	  && for f in $$zfiles; do zsh -n "$$f" || exit 1; done \
+	  && { ! git grep -nE '(^|[^|])\|[[:space:]]*grep -[a-zA-Z]*q' -- $$files ':!tests/interactive.test.sh' \
+	    || { echo "lint: a pipe into grep -q: under pipefail its result is random (SC2337) — use grep -q … < <(cmd)"; exit 1; }; } \
 	  && echo "lint: ok ($$(wc -w <<<"$$files") bash, $$(wc -w <<<"$$zfiles") zsh files)"
 	@# Executables under set -e (not tests): a function called in if/||/&& runs with
 	@# set -e off — every such call must be deliberate and commented. (Sourced
@@ -98,8 +100,7 @@ publish: ## Re-run the acceptance test on the release tag, then push it; CI make
 # --- CI ----------------------------------------------------------------------------------
 # Each CI job runs one of these targets (.github/workflows/ci.yml); make ci-local
 # runs them all in the same ubuntu:26.04 container. One definition, two places.
-ci-macos: ## CI job on macOS (experimental, ADR 0043): shell lint, and the tests that do not install modules
-	@$(MAKE) -s lint
+ci-macos: ## CI job on macOS (experimental, ADR 0043): the tests that do not install modules (lint runs on Linux, pinned)
 	@tests/run validate portability platform reference docs privacy lib release
 
 ci-lint: ## CI job: shell + docs lint

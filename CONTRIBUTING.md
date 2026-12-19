@@ -87,7 +87,7 @@ Every job runs a `make ci-*` target in `ubuntu:26.04`; `make ci-local` runs them
 | mutation | every mutant must die for its own reason; three shards side by side (`MUTATION_SHARD=k/3`) |
 | e2e | end to end as a real user, real `$HOME`, umask 002; the bootstrap as a new user with real `sudo` and apt |
 | secrets | gitleaks over every commit |
-| macOS (experimental) | on `macos-15`: shell lint and the tests that do not install modules, with macOS's own BSD tools ([ADR 0043](docs/adr/0043-macos.md)) |
+| macOS (experimental) | on `macos-15`: the tests that do not install modules, with macOS's own BSD tools ([ADR 0043](docs/adr/0043-macos.md)) |
 
 ## Reporting a security problem
 
