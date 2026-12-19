@@ -100,8 +100,14 @@ publish: ## Re-run the acceptance test on the release tag, then push it; a faile
 # --- CI ----------------------------------------------------------------------------------
 # Each CI job runs one of these targets (.github/workflows/ci.yml); make ci-local
 # runs them all in the same ubuntu:26.04 container. One definition, two places.
-ci-macos: ## CI job on macOS (experimental, ADR 0043): every test (lint runs on Linux, pinned)
+ci-macos: ## Every test on macOS (experimental, ADR 0043): ci-macos-test + ci-macos-mutation in one run
 	@DOTFILES_EXPERIMENTAL_MACOS=1 tests/run
+
+ci-macos-test: ## CI job on macOS: every test but mutation (lint runs on Linux, pinned)
+	@DOTFILES_EXPERIMENTAL_MACOS=1 tests/run --fast
+
+ci-macos-mutation: ## CI job on macOS: the mutation test (MUTATION_SHARD=k/n: one shard)
+	@DOTFILES_EXPERIMENTAL_MACOS=1 tests/run mutation
 
 ci-lint: ## CI job: shell + docs lint
 	@$(MAKE) -s lint && CI=true $(MAKE) -s lint-docs

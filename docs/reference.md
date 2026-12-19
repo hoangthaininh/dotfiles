@@ -370,7 +370,9 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `make acceptance` | Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it |
 | `make release` | Prepare a release locally (signed commit + tag), then set it up as the README says; a failed candidate is abandoned |
 | `make publish` | Re-run the acceptance test on the release tag, then push it; a failed candidate is abandoned |
-| `make ci-macos` | CI job on macOS (experimental, ADR 0043): every test (lint runs on Linux, pinned) |
+| `make ci-macos` | Every test on macOS (experimental, ADR 0043): ci-macos-test + ci-macos-mutation in one run |
+| `make ci-macos-test` | CI job on macOS: every test but mutation (lint runs on Linux, pinned) |
+| `make ci-macos-mutation` | CI job on macOS: the mutation test (MUTATION_SHARD=k/n: one shard) |
 | `make ci-lint` | CI job: shell + docs lint |
 | `make ci-test` | CI job: every test but mutation, under kcov (tests and coverage in one run) |
 | `make ci-mutation` | CI job: the mutation test |

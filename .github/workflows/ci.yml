@@ -138,20 +138,38 @@ jobs:
     # macOS, experimental (ADR 0043): macOS's own BSD tools; bash, GNU make
     # and the linters from Homebrew. The engine's darwin branches are tested
     # here, never before.
-    name: macOS (experimental)
+    # Split like Linux: the tests, and mutation in two shards (the slowest).
+    name: macOS (experimental, ${{ matrix.part }})
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: tests
+            target: ci-macos-test
+            shard: 1/1
+          - part: mutation 1/2
+            target: ci-macos-mutation
+            shard: 1/2
+          - part: mutation 2/2
+            target: ci-macos-mutation
+            shard: 2/2
+    env:
+      MUTATION_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Packages (Homebrew)
         run: .github/ci/setup-macos.sh
-      - run: gmake ci-macos
+      - run: gmake "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
       - name: Facts (case-insensitive disk, ssh; ADR 0045, 0046)
-        if: always()
+        if: always() && matrix.part == 'tests'
         run: bash tests/macos-case.test.sh
 
   ci-ok:
