@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- `docs/reference.md` lists every key, tmux and zsh, generated from the configuration itself: tmux's binding notes and a `key:` comment on each zsh binding. A test refuses a binding without one.
+
 ## [0.2.8] - 2026-12-19
 
 ### Security

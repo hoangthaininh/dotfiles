@@ -74,6 +74,8 @@ Keep what is specific to this machine (an installer's `PATH` line, a tool's comp
 
 ## Daily use
 
+Every key, generated from the configuration: [reference § Keys](reference.md#keys).
+
 | Key / command | Does |
 |---|---|
 | ↑ / ↓ | History entries that start with what is typed |

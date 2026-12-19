@@ -58,6 +58,63 @@ MD
   function row() { gsub(/\|/, "\\|", d); printf "| `%s` | %s | %s | %s |\n", m, d, p, x }
   END { if (m != "") row() }'
 
+# --- Keys: from the configuration itself -------------------------------------------------
+cell() {
+  local v=${1//|/\\|}
+  printf '%s' "$v"
+} # a table cell: | escaped
+tmux_key() {
+  local k=${1//C-/Ctrl-}
+  printf '%s' "${k//M-/Alt-}"
+} # tmux names, as people say them
+
+cat <<'MD'
+
+## Keys
+
+### tmux
+
+`prefix` is Ctrl-Space (or Ctrl-b). `prefix ?` lists these in tmux, with its own keys.
+
+| Keys | Does |
+|---|---|
+MD
+while IFS= read -r line; do
+  [[ $line =~ ^bind\ -N\ \"([^\"]*)\"\ (.*)$ ]] || continue
+  note=${BASH_REMATCH[1]}
+  read -ra t <<<"${BASH_REMATCH[2]}"
+  pre=prefix i=0
+  while [[ ${t[i]} == -[rnT] ]]; do # bind's own options; a key may be "-" itself
+    case ${t[i]} in
+      -n) pre='' ;;
+      -T)
+        i=$((i + 1))
+        [[ ${t[i]} == root ]] && pre=''
+        ;;
+      *) ;;
+    esac
+    i=$((i + 1))
+  done
+  key=${t[i]}
+  [[ $key == \'*\' ]] && key=${key:1:${#key}-2}
+  # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
+  printf '| `%s` | %s |\n' "$(cell "${pre:+$pre }$(tmux_key "$key")")" "$(cell "$note")"
+done <tmux/tmux.conf
+
+cat <<'MD'
+
+### zsh
+
+| Keys | Does |
+|---|---|
+MD
+for f in zsh/config/rc.d/*.zsh; do
+  sed -n 's/.*# key: //p' "$f"
+done | while IFS= read -r line; do
+  # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
+  printf '| `%s` | %s |\n' "$(cell "${line%% — *}")" "$(cell "${line#* — }")"
+done
+
 cat <<'MD'
 
 ## Make targets

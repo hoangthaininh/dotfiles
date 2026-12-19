@@ -36,6 +36,7 @@ A server that was already running keeps its old configuration until reloaded: pr
 ## Keys
 
 `prefix ?` lists every key, with what it does: tmux's own bindings, and every one this configuration adds.
+The same keys, generated from the configuration: [reference § Keys](reference.md#keys).
 
 The prefix is **Ctrl-Space**; **Ctrl-b** works too, for terminals or input methods that take Ctrl-Space (fcitx5's default trigger).
 Press the prefix twice to send it to the program in the pane.

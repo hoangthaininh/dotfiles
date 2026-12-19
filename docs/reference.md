@@ -286,6 +286,57 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `agents` | AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged | jq |  |
 | `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin |
 
+## Keys
+
+### tmux
+
+`prefix` is Ctrl-Space (or Ctrl-b). `prefix ?` lists these in tmux, with its own keys.
+
+| Keys | Does |
+|---|---|
+| `prefix Ctrl-Space` | Send Ctrl-Space to the program in the pane |
+| `prefix Ctrl-b` | Send Ctrl-b to the program in the pane |
+| `prefix r` | Reload the configuration |
+| `prefix c` | New window, in this directory |
+| `prefix \|` | Split side by side, in this directory |
+| `prefix -` | Split top and bottom, in this directory |
+| `prefix %` | Split side by side, in this directory |
+| `prefix "` | Split top and bottom, in this directory |
+| `prefix h` | Pane to the left |
+| `prefix j` | Pane below |
+| `prefix k` | Pane above |
+| `prefix l` | Pane to the right |
+| `prefix H` | Resize: pane edge left |
+| `prefix J` | Resize: pane edge down |
+| `prefix K` | Resize: pane edge up |
+| `prefix L` | Resize: pane edge right |
+| `prefix <` | Move this window left |
+| `prefix >` | Move this window right |
+| `prefix f` | Open or switch to a project (tmux-project) |
+| `prefix S` | Choose a session |
+| `Alt-Left` | Pane to the left (no prefix) |
+| `Alt-Right` | Pane to the right (no prefix) |
+| `Alt-Up` | Pane above (no prefix) |
+| `Alt-Down` | Pane below (no prefix) |
+| `F12` | Suspend this tmux: keys go to a tmux inside (F12 again resumes) |
+
+### zsh
+
+| Keys | Does |
+|---|---|
+| `Up / Down` | previous / next command that starts with what is typed |
+| `Ctrl-Right` | next word (stops at / . - =) |
+| `Ctrl-Left` | previous word |
+| `Ctrl-Delete` | delete the next word |
+| `Ctrl-Backspace` | delete the previous word (VTE sends ^H) |
+| `Ctrl-X Ctrl-E` | edit the command in $EDITOR |
+| `Shift-Tab` | previous completion in the menu |
+| `Ctrl-R` | search the history (fzf) |
+| `Ctrl-T` | insert a file path (fzf, with a preview) |
+| `Alt-C` | go to a directory below this one (fzf) |
+| `**Tab` | complete a path with fzf, e.g. `vim **` then Tab |
+| `Right / End` | accept the grey suggestion (zsh-autosuggestions) |
+
 ## Make targets
 
 | Target | Does |

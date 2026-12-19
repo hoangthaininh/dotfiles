@@ -24,6 +24,10 @@ _dotfiles_source_cached() {
 }
 
 # fzf: Ctrl-R history, Ctrl-T files, Alt-C directories, `**<Tab>` completion.
+# key: Ctrl-R — search the history (fzf)
+# key: Ctrl-T — insert a file path (fzf, with a preview)
+# key: Alt-C — go to a directory below this one (fzf)
+# key: **Tab — complete a path with fzf, e.g. `vim **` then Tab
 # Key bindings need a terminal; without one (zsh -i from scripts, editors'
 # environment probes) fzf's script fails to restore the zle option.
 if (($+commands[fzf])) && [[ -t 0 ]]; then
