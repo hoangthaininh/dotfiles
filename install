@@ -41,15 +41,21 @@ source "$DOTFILES/lib/version.sh"
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 
+# Each module is read in a subshell, so that its variables never reach the next.
+# shellcheck disable=SC2030,SC2031
 list_modules() {
   local m
   for m in "${DEFAULT_MODULES[@]}"; do
     (
-      MODULE_DEPS_DESKTOP=()
+      MODULE_DEPS_DESKTOP=() MODULE_DEPS_BREW=()
       # shellcheck source=/dev/null
       source "$DOTFILES/$m/module.sh"
-      printf '%-12s %s\n%-12s deps: %s\n' "$m" "$MODULE_DESC" "" "${MODULE_DEPS[*]:-none}"
-      ((${#MODULE_DEPS_DESKTOP[@]} == 0)) || printf '%-12s desktop only: %s\n' "" "${MODULE_DEPS_DESKTOP[*]}"
+      if [[ $_PLATFORM_OS == darwin ]]; then # this system's package names, as --deps prints them
+        printf '%-12s %s\n%-12s deps: %s\n' "$m" "$MODULE_DESC" "" "${MODULE_DEPS_BREW[*]:-none}"
+      else
+        printf '%-12s %s\n%-12s deps: %s\n' "$m" "$MODULE_DESC" "" "${MODULE_DEPS[*]:-none}"
+        ((${#MODULE_DEPS_DESKTOP[@]} == 0)) || printf '%-12s desktop only: %s\n' "" "${MODULE_DEPS_DESKTOP[*]}"
+      fi
     )
   done
 }
@@ -57,6 +63,7 @@ list_modules() {
 # deps_of <module...> — the union of their MODULE_DEPS (and MODULE_DEPS_DESKTOP
 # unless --headless), sorted, on one line. On macOS: MODULE_DEPS_BREW,
 # Homebrew's names (ADR 0043); a module without that list is an error.
+# shellcheck disable=SC2030,SC2031  # each module in its own subshell, as above
 deps_of() {
   local m
   for m; do

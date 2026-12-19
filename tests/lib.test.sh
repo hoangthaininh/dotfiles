@@ -167,14 +167,17 @@ grep -q '^tmux ' <<<"$list" || fail "--list no longer lists the modules"
 r=$(t_tmpdir)
 cp -a "$REPO/install" "$REPO/lib" "$r/"
 mkdir -p "$r/nodeps" "$r/deskonly"
-printf 'MODULE_DESC=x\nMODULE_DEPS=()\nmodule_install() { :; }\n' >"$r/nodeps/module.sh"
-printf 'MODULE_DESC=x\nMODULE_DEPS=()\nMODULE_DEPS_DESKTOP=(wl-clipboard)\nmodule_install() { :; }\n' >"$r/deskonly/module.sh"
+printf 'MODULE_DESC=x\nMODULE_DEPS=()\nMODULE_DEPS_BREW=()\nmodule_install() { :; }\n' >"$r/nodeps/module.sh"
+printf 'MODULE_DESC=x\nMODULE_DEPS=()\nMODULE_DEPS_DESKTOP=(wl-clipboard)\nMODULE_DEPS_BREW=()\nmodule_install() { :; }\n' >"$r/deskonly/module.sh"
 out=$("$r/install" --deps nodeps) || fail "--deps failed for a module without packages"
 assert_eq "$out" "" "no packages: an empty list"
 out=$("$r/install" --deps --headless deskonly) || fail "--deps --headless failed for a desktop-only module"
 assert_eq "$out" "" "only desktop packages, headless: an empty list"
 [[ " $deps " == *" zsh "* && " $deps " == *" git "* ]] || fail "--deps misses core packages"
-assert_eq "$("$REPO/install" --deps tmux)" "tmux wl-clipboard" "--deps for named modules"
+case $(uname -s) in
+  Darwin) assert_eq "$("$REPO/install" --deps tmux)" "tmux" "--deps for named modules (Homebrew: pbcopy is macOS's own)" ;;
+  *) assert_eq "$("$REPO/install" --deps tmux)" "tmux wl-clipboard" "--deps for named modules" ;;
+esac
 if "$REPO/install" --deps no-such-module >/dev/null 2>&1; then fail "--deps accepted an unknown module"; fi
 
 # --- local.env cannot override behaviour-changing variables --------------------
