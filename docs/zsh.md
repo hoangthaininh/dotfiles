@@ -37,7 +37,7 @@ The `zsh` and `starship` modules: a fast interactive shell (budget: 150 ms to a 
 ~/.cache/zsh/             compdump, completion cache, cached tool init scripts
 ```
 
-Startup order for an interactive shell: `/etc/zsh/zshenv` → `~/.zshenv` → `/etc/zsh/zshrc` → `~/.zshrc`: managed block (`rc.d/10` … `90`), then the local lines → first prompt: ZLE plugins load.
+Startup order for an interactive shell: `/etc/zsh/zshenv` → `~/.zshenv` (`env.zsh`, then your profile's `zsh/env.d`) → `/etc/zsh/zshrc` → `~/.zshrc`: managed block (`rc.d/10` … `90`, then your profile's `zsh/rc.d`), then the local lines → first prompt: ZLE plugins load.
 
 Why the managed block lives inside `~/.zshrc` rather than replacing it: [ADR 0014](adr/0014-zsh-local-layer.md).
 

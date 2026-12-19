@@ -27,8 +27,8 @@ echo 'order+=common' >"$L/zsh/rc.d/90-last.zsh"
 echo 'order+=darwin' >"$L/zsh/rc.d/darwin/10-mac.zsh"
 inst zsh >/dev/null || fail "install failed"
 assert_eq "$(zi 'print -r -- $order')" "commonlinux" "common files first, then this system's; other systems' never"
-grep -qF "source '$L/zsh/rc.d/10-aliases.zsh'" "$HOME/.config/dotfiles/zsh/rc.zsh" || fail "rc.zsh does not source the profile file in place"
-assert_contains "$(cat "$HOME/.config/dotfiles/tmux/layers.conf")" "source-file '$L/tmux/10-keys.conf'" "tmux layer listed"
+grep -qF "[[ -r '$L/zsh/rc.d/10-aliases.zsh' ]] && source '$L/zsh/rc.d/10-aliases.zsh'" "$HOME/.config/dotfiles/zsh/rc.zsh" || fail "rc.zsh does not source the profile file in place"
+assert_contains "$(cat "$HOME/.config/dotfiles/tmux/layers.conf")" "source-file -q '$L/tmux/10-keys.conf'" "tmux layer listed"
 repo=$HOME/Workspace/personal/r
 mkdir -p "$repo" && git -C "$repo" init -q
 assert_eq "$(git -C "$repo" config alias.st)" "status --short --branch" "git aliases from the profile"
@@ -40,6 +40,8 @@ echo "alias gl='git log'" >"$L/zsh/rc.d/20-more.zsh"
 inst >/dev/null || fail "install failed"
 assert_eq "$(zi 'alias gl')" "gl='git log'" "the new file is read after install"
 rm "$L/zsh/rc.d/20-more.zsh"
+err=$(env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -i -c 'alias gl' 2>&1 >/dev/null </dev/null) || true # no alias: exit 1
+assert_eq "$err" "" "a file removed before the next install is skipped, not an error in every shell"
 inst >/dev/null || fail "install failed"
 assert_eq "$(zi 'alias gl')" "" "a removed file is no longer read"
 # git copies what it checked: an edit is drift, not live.
@@ -70,6 +72,26 @@ rm "$L/zsh/rc.d/a b.zsh"
 ln -s /etc/hostname "$L/zsh/rc.d/40-link.zsh"
 refuse "must be a regular file, not a link"
 rm "$L/zsh/rc.d/40-link.zsh"
+# A world-writable file, or a directory reached through a link (here: another
+# layer's), would let someone else's code into every shell.
+chmod o+w "$L/zsh/rc.d/10-aliases.zsh"
+refuse "writable by everyone"
+chmod o-w "$L/zsh/rc.d/10-aliases.zsh"
+other=$(t_tmpdir)/other
+mkdir -p "$other/rc" && echo "alias other='echo other'" >"$other/rc/10-x.zsh"
+ln -s "$other/rc" "$L/zsh/rc.d/linux-tmp" && rm -rf "$L/zsh/rc.d/linux" && mv "$L/zsh/rc.d/linux-tmp" "$L/zsh/rc.d/linux"
+refuse "not a link to one"
+rm "$L/zsh/rc.d/linux"
+mv "$L/zsh" "$other/zsh" && ln -s "$other/zsh" "$L/zsh"
+refuse "not a link to one"
+rm "$L/zsh" && mv "$other/zsh" "$L/zsh"
+# A git file ending inside a value (a trailing backslash, no final newline)
+# must never leave git unable to read its configuration.
+# shellcheck disable=SC1003  # a literal trailing backslash, on purpose
+printf '[alias]\n\tzz = status \\' >"$L/git/05-edge.gitconfig"
+inst >/dev/null 2>&1 || true
+git -C "$repo" config user.email >/dev/null || fail "git cannot read its configuration after a git file ending in a backslash"
+rm "$L/git/05-edge.gitconfig"
 inst >/dev/null || fail "install failed after the refusals were removed"
 
 # --- only YOUR layer, and only when enabled -------------------------------------------------

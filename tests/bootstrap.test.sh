@@ -172,6 +172,15 @@ assert_contains "$out" "machine: headless (detected" "headless detected"
 out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
 assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
 
+# --- a new profile starts neutral: schema 1, no shell code until chosen (ADR 0040) ------
+t_home
+export NO_SYSTEMD=1
+"$B" --yes --no-sudo --profile new --dir "$HOME/engine" >/dev/null 2>&1 || true # stops: new asks questions
+conf=$HOME/engine/profile/profile.conf
+[[ -f $conf ]] || fail "--profile new made no profile.conf"
+assert_eq "$(git config -f "$conf" profile.schema)" 1 "a new profile is schema 1"
+assert_eq "$(git config -f "$conf" shell.enabled || true)" "" "a new profile enables no shell code"
+
 # --- options ------------------------------------------------------------------------
 t_home # a machine without dotfiles: each refusal for its own reason
 out=$("$B" --yes --no-sudo --dir "$HOME/x" 2>&1) && fail "--yes without --profile was accepted"

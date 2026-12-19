@@ -314,6 +314,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | File | Format |
 |---|---|
 | `~/.config/dotfiles/local.env` | Machine-local values: [local.env.example](../local.env.example) lists every name |
-| `<profile>/profile.conf` | `[profile] schema`, `[workspace] root` ([ADR 0035](adr/0035-profile-format-v1.md)) |
+| `<profile>/profile.conf` | `[profile] schema`, `[workspace] root` ([ADR 0035](adr/0035-profile-format-v1.md)); `[shell] enabled` (schema 2, [ADR 0040](adr/0040-profile-shell-code.md)) |
+| `<profile>/zsh/env.d/*.zsh`, `zsh/rc.d/*.zsh`, `tmux/*.conf`, `git/*.gitconfig` | Your shell, tmux and git aliases (`[alias]` only); your own layer only, with `linux/` subdirectories ([ADR 0040](adr/0040-profile-shell-code.md)) |
 | `<profile>/identity/<id>.conf` | One identity ([ADR 0035](adr/0035-profile-format-v1.md), [ssh-git.md](ssh-git.md#add-an-identity)) |
 | `<profile>/ssh/hosts/*.conf` | Optional SSH hosts ([ssh-hosts.md](ssh-hosts.md)) |

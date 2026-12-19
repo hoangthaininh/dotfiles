@@ -35,12 +35,17 @@
 # 2 adds [shell] (ADR 0040); a schema 1 profile is read as before.
 PROFILE_SCHEMA=2
 
+# git_config_file <file> <git config args…> — read one config file only: a
+# broken global config (~/.gitconfig, a generated include) must not stop the
+# install that would repair it.
+git_config_file() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git config -f "$@"; }
+
 # _profile_conf_check <layer dir> — profile.conf holds only what this engine knows.
 _profile_conf_check() {
   local f=$1/profile.conf k v schema
   [[ -f $f ]] || return 0
-  git config -f "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
-  schema=$(git config -f "$f" --get profile.schema 2>/dev/null || echo 1)
+  git_config_file "$f" --list >/dev/null 2>&1 || die "$f: invalid git-config syntax"
+  schema=$(git_config_file "$f" --get profile.schema 2>/dev/null || echo 1)
   while IFS= read -r k; do
     case $k in
       profile.schema)
@@ -54,7 +59,7 @@ _profile_conf_check() {
         ;;
       shell.enabled)
         if [[ ! $schema =~ ^[0-9]+$ ]] || ((schema < 2)); then die "$f: [shell] needs [profile] schema = 2"; fi
-        git config -f "$f" --type=bool --get shell.enabled >/dev/null 2>&1 || die "$f: shell.enabled must be true or false"
+        git_config_file "$f" --type=bool --get shell.enabled >/dev/null 2>&1 || die "$f: shell.enabled must be true or false"
         ;;
       *) die "$f: unknown setting '$k' (known: profile.schema, workspace.root, shell.enabled)" ;;
     esac
@@ -150,19 +155,40 @@ profile_shell_files() {
     log_warn "$(profile_rel "$d")/$sub ignored: only your own layer, the last in PROFILE_PATH, may add shell code (ADR 0040)"
   done <<<"$dirs"
   [[ -d $last/$sub ]] || return 0
-  if [[ $(git config -f "$last/profile.conf" --type=bool --get shell.enabled 2>/dev/null) != true ]]; then
+  if [[ $(git_config_file "$last/profile.conf" --type=bool --get shell.enabled 2>/dev/null) != true ]]; then
     log_warn "$(profile_rel "$last")/$sub ignored: add [shell] enabled = true (and schema = 2) to its profile.conf to use it"
     return 0
   fi
-  [[ $(file_owner "$last") == "$EUID" ]] || die "$(profile_rel "$last")/$sub: shell code is read only from a layer you own"
+  _shell_owned "$last"
+  _shell_dir "$last/$sub"
   os=$(platform_os)
+  [[ ! -e $last/$sub/$os && ! -L $last/$sub/$os ]] || _shell_dir "$last/$sub/$os"
   for f in "$last/$sub"/*."$ext" "$last/$sub/$os"/*."$ext"; do
     [[ -e $f || -L $f ]] || continue
     valid_layer_file_name "${f##*/}" || die "$(profile_rel "$f"): a name of letters, digits, . _ - (starting with a letter or digit)"
     [[ -f $f && ! -L $f ]] || die "$(profile_rel "$f"): must be a regular file, not a link"
+    _shell_owned "$f"
     quotable_path "$f" || die "$(profile_rel "$f"): its path may hold only letters, digits, space and / . _ + @ -"
     printf '%s\n' "$f"
   done
+}
+
+# _shell_dir <dir> — a directory of your layer itself: no link anywhere on the
+# way (a link could bring in another layer's files), yours, not writable by all.
+_shell_dir() {
+  [[ $(cd -- "$1" 2>/dev/null && pwd -P) == "$1" ]] \
+    || die "$(profile_rel "$1"): must be a directory of your layer, not a link to one (ADR 0040)"
+  _shell_owned "$1"
+}
+
+# _shell_owned <path> — owned by you and not writable by everyone: it runs in
+# every shell. (Group write is left to the system's convention: Ubuntu's
+# per-user groups.)
+_shell_owned() {
+  local m
+  [[ $(file_owner "$1") == "$EUID" ]] || die "$(profile_rel "$1"): shell code is read only from files you own (ADR 0040)"
+  m=$(file_mode "$1")
+  if ((8#$m & 8#002)); then die "$(profile_rel "$1"): writable by everyone — chmod o-w $(profile_rel "$1")"; fi
 }
 
 # profile_list <array-name> <relative glob> — profile_files into an array;

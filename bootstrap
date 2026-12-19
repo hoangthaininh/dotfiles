@@ -227,7 +227,9 @@ SIGNERS
       new)
         [[ -e $dir/profile ]] || {
           mkdir -p "$dir/profile/identity"
-          cp "$dir/examples/profile/profile.conf" "$dir/profile/profile.conf"
+          # Minimal and neutral: schema 1 (read by every engine since 0.2.0),
+          # no shell code until you choose it (ADR 0040).
+          printf '[profile]\n\tschema = 1\n[workspace]\n\troot = ~/Workspace\n' >"$dir/profile/profile.conf"
           git -C "$dir/profile" init --quiet -b main
         }
         ((yes)) && die "--profile new asks questions: run it without --yes"
