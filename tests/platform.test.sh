@@ -51,9 +51,13 @@ wait "$holder"
 
 # --- the install lock fails closed: only "no flock at all" runs unlocked -------------------
 fk=$(t_tmpdir)
-printf '#!/bin/sh\nexit 65\n' >"$fk/flock" # e.g. a bad descriptor; 71: no locks on this file system
-chmod +x "$fk/flock"
-out=$(PATH="$fk:$PATH" "$REPO/install" --dry-run 2>&1) && fail "install ran without its lock (flock exit 65)"
+# The lock tool fails (65: e.g. a bad descriptor; 71: no locks on this file
+# system): flock on Linux, perl's flock(2) on macOS.
+for tool in flock perl; do
+  printf '#!/bin/sh\nexit 65\n' >"$fk/$tool"
+  chmod +x "$fk/$tool"
+done
+out=$(PATH="$fk:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 "$REPO/install" --dry-run 2>&1) && fail "install ran without its lock (lock tool exit 65)"
 assert_contains "$out" "cannot lock" "a lock that cannot be taken stops the run"
 version_gt 1 9223372036854775808 && fail "a field beyond 64-bit arithmetic was compared"
 rc=0 && version_gt 1 9223372036854775808 || rc=$?

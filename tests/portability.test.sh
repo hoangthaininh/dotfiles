@@ -78,7 +78,7 @@ timeout 5 true
 n=$(nproc)
 xargs -r echo <f
 EOF
-assert_eq "$(scan "$fx" | wc -l)" "${#PATS[@]}" "the scanner catches each forbidden form once"
+assert_eq "$(scan "$fx" | grep -c .)" "${#PATS[@]}" "the scanner catches each forbidden form once"
 cat >"$fx" <<'EOF'
 m=$(file_mode f) # not stat -c here: a comment
 sed -i.bak 's/a/b/' f
@@ -89,7 +89,7 @@ p=$(paste -s -d, file)
 EOF
 # A " #" inside quotes does not hide the code after it.
 printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
-assert_eq "$(scan "$fx.2" | wc -l)" 1 "a # in quotes does not end the code"
+assert_eq "$(scan "$fx.2" | grep -c .)" 1 "a # in quotes does not end the code"
 assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
 mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \

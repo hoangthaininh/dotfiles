@@ -59,7 +59,7 @@ rm -rf "$HOME/sub" "$HOME/cfgdir"
 ln -s "$w/src" "$HOME/cfg"
 put_file "$w/src" "$HOME/cfg" 600
 [[ -f $HOME/cfg && ! -L $HOME/cfg ]] || fail "put_file left a symlink"
-assert_eq "$(stat -c %a "$HOME/cfg")" 600 "put_file mode"
+assert_eq "$(file_mode "$HOME/cfg")" 600 "put_file mode"
 : >"$DOTFILES_RUN_LOG"
 put_file "$w/src" "$HOME/cfg" 600
 assert_eq "$(cut -f1 "$DOTFILES_RUN_LOG")" unchanged "put_file idempotent"

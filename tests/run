@@ -90,6 +90,8 @@ run_one() {
   rc=$?
   out=$(<"$results/$name.log")
   pids=$(stragglers "$ttmp")
+  # Only what is still running (ps sees processes that exit while it lists).
+  pids=$(for p in $pids; do [[ -n $(ps -o comm= -p "$p" 2>/dev/null) ]] && echo "$p"; done)
   if [[ -n $pids ]]; then
     out+=$'\n'"LEAK: processes left running: $(ps -o comm= -p "${pids//$'\n'/,}" | sort | uniq -c | xargs)"
     # shellcheck disable=SC2086  # one pid per word
