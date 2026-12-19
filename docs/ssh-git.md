@@ -162,7 +162,7 @@ make hooks
 
 The repo lives under `~/Workspace/personal/`, so it pushes and signs as the personal identity.
 
-`./doctor` proves each identity with a short-lived probe repository, `.git-ssh-doctor.XXXXXX`, created **inside** that identity's directory (`includeIf` only applies there) and removed on exit; `--sign` makes and verifies one signed commit in it, nothing is pushed.
+`./doctor` proves each identity with a short-lived probe repository, `.dotfiles-doctor.XXXXXX`, created **inside** that identity's directory (`includeIf` only applies there) and removed on exit; `--sign` makes and verifies one signed commit in it, nothing is pushed.
 
 ## Day to day
 
@@ -502,7 +502,7 @@ Start with `./doctor`: the first FAIL is usually the cause.
 | `~/.config/git/identities.gitconfig` | generated | registry (`includeIf` per directory, ordered by depth) |
 | `~/.config/git/identity/<id>.gitconfig` | generated | registry + `EMAIL_<ID>`; also `dotfiles.identity` (shown by the prompt) and `dotfiles.github` (used by gh) |
 | `~/.config/git/allowed_signers` | generated | registry + `~/.ssh/<key>.pub` + `allowed_signers.history` |
-| `~/.local/bin/git-ssh-doctor` | symlink | `bin/git-ssh-doctor` |
+| `~/.local/bin/dotfiles` | symlink | `bin/dotfiles` (`dotfiles doctor identity` runs `identity/doctor`) |
 | `~/.local/bin/gh` | symlink, **only while a real gh is installed** | `bin/gh-identity` |
 | `~/.config/dotfiles/identities.tsv` | generated | registry: directory → identity → GitHub login, for tools outside a repository |
 | `~/.local/state/dotfiles/backup/<time>-<pid>/` | backups | anything `./install` replaced |

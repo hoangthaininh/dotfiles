@@ -48,6 +48,7 @@
 | [0044](0044-release-numbers-never-reused.md) | A release number is never reused | Accepted |
 | [0045](0045-case-insensitive-identity-directories.md) | Identity directories on a disk that ignores case | Accepted |
 | [0046](0046-macos-modules.md) | macOS: the modules, ported | Accepted |
+| [0047](0047-one-command.md) | One command: `dotfiles` | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

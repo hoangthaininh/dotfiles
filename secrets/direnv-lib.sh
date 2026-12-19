@@ -10,7 +10,7 @@
 #
 # Plaintext never touches the disk: it goes from the decrypting process to
 # direnv's own dotenv parser (values are data, never executed), and the
-# variables live only in the shell of that directory. Edit with `age-env edit`.
+# variables live only in the shell of that directory. Edit with `dotfiles secrets edit`.
 
 # _dotfiles_secrets_load <description> <command...> — parse the command's
 # dotenv output into the environment; fail closed on any error.

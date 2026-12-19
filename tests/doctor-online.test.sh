@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# git-ssh-doctor --online: every identity authenticates on each of its forges,
+# dotfiles doctor identity --online: every identity authenticates on each of its forges,
 # through its own route (tagged: -P <tag>; default: no tag), and an identity
 # that does not authenticate fails. Runs against a fake ssh: -G goes to the
 # real ssh; -T answers like a forge, greeting every route but globex's.
@@ -22,7 +22,7 @@ done
 exec "$(command -v ssh)" "\$@"
 EOF
 chmod +x "$fake/ssh"
-out=$(PATH="$fake:$PATH" "$REPO/bin/git-ssh-doctor" --online 2>&1) && fail "the doctor passed an identity that does not authenticate"
+out=$(PATH="$fake:$PATH" "$REPO/identity/doctor" --online 2>&1) && fail "the doctor passed an identity that does not authenticate"
 log=$(sed 's/^-F [^ ]* //' "$T_ROOT/ssh-T.log" 2>/dev/null)
 assert_contains "$out" "personal @ github.com → Hi fake" "the default identity authenticates"
 grep -qx -- "-o BatchMode=yes -T github.com" <<<"$log" || fail "the default identity did not use the untagged route: $log"

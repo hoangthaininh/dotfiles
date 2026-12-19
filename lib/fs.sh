@@ -160,6 +160,15 @@ put_block() {
   rm -f "$tmp"
 }
 
+# retire_link <dst> <old src> — remove the link <dst> only if it still points
+# to <old src>: a command the engine no longer installs (ADR 0047). A file of
+# the user's own, or a link to anything else, is left alone.
+retire_link() {
+  local dst=$1 old=$2
+  [[ -L $dst && $(readlink -- "$dst") == "$old" ]] || return 0
+  remove_file "$dst"
+}
+
 # remove_file <path> — delete a file this repo used to manage (with backup).
 remove_file() {
   local p=$1

@@ -115,7 +115,7 @@ Details and alternatives: [ADR 0015](adr/0015-node-version-per-directory.md).
 
 ## Completion
 
-`dotfiles`, `tmux-project` (and `tp`) and `age-env` complete on Tab: commands, options, module names, installed identities and backup runs.
+`dotfiles` and `tmux-project` (and `tp`) complete on Tab: commands, options, module names, installed identities and backup runs.
 The completion functions are in `zsh/config/completions/`; a new or updated one rebuilds the completion cache at the next shell.
 
 ## Change the configuration

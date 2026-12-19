@@ -47,7 +47,7 @@ flowchart LR
 | `lib/render.sh` | `{{ NAME }}` templates, fail-closed on undefined values |
 | `lib/check.sh`, `lib/json.sh` | Doctor output: PASS/FAIL/WARN lines, and the JSON report |
 | `<module>/module.sh` | `MODULE_DESC`, `MODULE_DEPS`, `module_install`, optional `module_doctor` ([modules.md](modules.md)) |
-| `bin/` | Tools installed into `~/.local/bin`: `git-ssh-doctor`, `gh` (the per-directory wrapper), `age-env`, `dotfiles-healthcheck` |
+| `bin/` | Commands: `dotfiles` (on `PATH`; every engine command, ADR 0047), `gh-identity` (on `PATH` as `gh`, the per-directory wrapper), `dotfiles-healthcheck` (run by the timer). A module's own tools live in its directory (`identity/doctor`, `secrets/age-env`), reached through `dotfiles` |
 
 ## The install pipeline
 

@@ -111,6 +111,12 @@ Usage: dotfiles install|doctor|restore [args]   the engine's own commands
        dotfiles identity list                   every identity, its directories, key, account
        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
+       dotfiles secrets init                    create your age identity (once per machine)
+       dotfiles secrets edit [file]             edit an age-encrypted .env (default .env.age)
+       dotfiles secrets recipients [file]       who can decrypt that file's directory's secrets
+
+`dotfiles doctor identity [--online] [--sign]` checks the SSH + Git identities
+alone. Every engine command is a `dotfiles` command (ADR 0047).
 
 identity add options (each answers one question; --yes asks nothing):
   --name TEXT        what this identity is (a person, a client, a project)
@@ -130,24 +136,6 @@ identity add options (each answers one question; --yes asks nothing):
   --no-install       write the identity only; do not run ./install
   --yes              ask nothing: missing required answers are an error
   --dry-run          print the identity file; change nothing
-```
-
-### `git-ssh-doctor`
-
-The SSH and Git identity checks (`./doctor` runs it).
-
-```text
-git-ssh-doctor — verify the SSH + Git identity invariants on this machine.
-
-  git-ssh-doctor            offline: permissions, agent, SSH/Git routing, pinned host keys
-  git-ssh-doctor --sign     + make and verify a signed commit per identity
-  git-ssh-doctor --online   + real `ssh -T` to the forges, gh logins
-
-Identities are discovered from the DEPLOYED git config (includeIf), then
-cross-checked against the dotfiles registry. Changes nothing durable: probe
-repositories (.git-ssh-doctor.XXXXXX) are created inside each identity
-directory — includeIf only applies there — and removed on exit; --sign
-commits only into them. Exit 0 = no FAIL.
 ```
 
 ### `gh-identity`
@@ -173,23 +161,6 @@ as whichever account happens to be active.
 
 DOTFILES_GH_EXPLAIN=1 gh …  prints the decision instead of running gh.
 See docs/ssh-git.md#github-cli-gh and docs/adr/0018.
-```
-
-### `age-env`
-
-Encrypted `.env` files (secrets module).
-
-```text
-age-env — manage age-encrypted dotenv files (secrets module, docs/secrets.md).
-
-Usage: age-env init                create your age identity (once per machine)
-       age-env edit [file]         edit file (default .env.age) in $EDITOR
-       age-env recipients [file]   who can decrypt file's directory's secrets
-
-Recipients: the public keys in .age-recipients next to the file (one per line,
-commit it: it is how a team shares a secret), else your own identity.
-The plaintext exists only while you edit, in $XDG_RUNTIME_DIR (memory, 700),
-and is removed afterwards — also when the editor fails.
 ```
 
 ### `dotfiles-healthcheck`

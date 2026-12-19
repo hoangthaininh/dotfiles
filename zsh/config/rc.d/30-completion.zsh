@@ -4,7 +4,7 @@
 # reports them via compaudit.
 zmodload zsh/complist
 autoload -Uz compinit
-# The engine's own completions (dotfiles, tmux-project / tp, age-env).
+# The engine's own completions (dotfiles, tmux-project / tp).
 _dotfiles_comps=${${(%):-%x}:A:h:h}/completions
 fpath=($_dotfiles_comps $fpath)
 () {

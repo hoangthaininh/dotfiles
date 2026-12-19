@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `dotfiles` is the only command the engine installs (ADR 0047). `git-ssh-doctor` is now `dotfiles doctor identity` (same `--online` and `--sign`), and `age-env` is now `dotfiles secrets init|edit|recipients`. `./install` removes the old links.
+
+### Fixed
+
+- `dotfiles install|doctor|restore` left an empty temporary directory behind at every run.
+
+### Upgrading
+
+- Run `dotfiles update --yes` (or `./install`): the old `~/.local/bin/git-ssh-doctor` and `age-env` links are removed. Replace them in your own scripts and aliases: `git-ssh-doctor` → `dotfiles doctor identity`, `age-env` → `dotfiles secrets`.
+
 ### Added
 
 - [docs/macos-acceptance.md](docs/macos-acceptance.md): the steps a person runs on a real Mac before macOS leaves "experimental" (the Keychain, launchd, notifications, Homebrew's installer).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # secrets module: direnv helpers deployed; with age installed, an encrypted
 # .env loads into an allowed directory's environment (values literal), and
-# age-env edit round-trips without leaving plaintext behind.
+# dotfiles secrets edit round-trips without leaving plaintext behind.
 # shellcheck disable=SC2016  # editor and direnv scripts are literal on purpose
 # shellcheck source=helpers.sh
 source "$(dirname -- "$0")/helpers.sh"
@@ -9,7 +9,7 @@ source "$(dirname -- "$0")/helpers.sh"
 t_home
 t_install >/dev/null 2>&1 || fail "install failed"
 [[ -L $HOME/.config/direnv/lib/dotfiles-secrets.sh ]] || fail "direnv helpers not linked"
-[[ -L $HOME/.local/bin/age-env ]] || fail "age-env not on PATH"
+[[ ! -e $HOME/.local/bin/age-env ]] || fail "age-env installed: it is dotfiles secrets now (ADR 0047)"
 assert_eq "$(t_mode "$HOME/.config/age")" 700 "age directory mode"
 # The global ignore keeps plaintext .env out of commits, but not the encrypted files.
 g=$(t_tmpdir)
@@ -27,23 +27,23 @@ if ! command -v age >/dev/null || ! command -v direnv >/dev/null; then
   exit 0
 fi
 
-# age-env: init, then edit with a scripted editor; the plaintext is gone after.
+# dotfiles secrets: init, then edit with a scripted editor; the plaintext is gone after.
 export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(t_tmpdir)
 chmod 700 "$XDG_RUNTIME_DIR"
-"$HOME/.local/bin/age-env" init >/dev/null
+"$HOME/.local/bin/dotfiles" secrets init >/dev/null
 assert_eq "$(t_mode "$HOME/.config/age/keys.txt")" 600 "identity mode"
 p=$HOME/proj
 mkdir -p "$p"
 printf '#!/bin/sh\nprintf "API_TOKEN=s3cr3t\\nQUOTED=\\"a b\\"\\n" >"$1"\n' >"$T_ROOT/editor"
 chmod +x "$T_ROOT/editor"
-(cd "$p" && EDITOR=$T_ROOT/editor "$HOME/.local/bin/age-env" edit) >/dev/null || fail "age-env edit failed"
+(cd "$p" && EDITOR=$T_ROOT/editor "$HOME/.local/bin/dotfiles" secrets edit) >/dev/null || fail "dotfiles secrets edit failed"
 grep -q '^-----BEGIN AGE ENCRYPTED FILE-----' "$p/.env.age" || fail ".env.age is not age-encrypted (armored)"
 grep -q s3cr3t "$p/.env.age" && fail "plaintext in .env.age"
-[[ -z $(ls -A "$XDG_RUNTIME_DIR") ]] || fail "age-env edit left plaintext in XDG_RUNTIME_DIR"
+[[ -z $(ls -A "$XDG_RUNTIME_DIR") ]] || fail "dotfiles secrets edit left plaintext in XDG_RUNTIME_DIR"
 # Without XDG_RUNTIME_DIR, edit refuses rather than writing plaintext to disk.
-(cd "$p" && env -u XDG_RUNTIME_DIR EDITOR=true "$HOME/.local/bin/age-env" edit) >/dev/null 2>&1 \
-  && fail "age-env edit ran without XDG_RUNTIME_DIR"
+(cd "$p" && env -u XDG_RUNTIME_DIR EDITOR=true "$HOME/.local/bin/dotfiles" secrets edit) >/dev/null 2>&1 \
+  && fail "dotfiles secrets edit ran without XDG_RUNTIME_DIR"
 
 # direnv itself: an allowed .envrc with use_age_env exports the values.
 echo 'use_age_env' >"$p/.envrc"
@@ -109,4 +109,13 @@ printf 'use_sops_env\n' >"$q/.envrc"
 (cd "$q" && direnv allow . 2>/dev/null)
 out=$(cd "$q" && PATH=$(dirname "$(command -v direnv)"):/usr/bin:/bin direnv exec . true 2>&1) || true
 assert_contains "$out" "sops is not installed" "a missing sops is named"
+# --- retired commands (ADR 0047): an old engine's links go, a user's own file stays ---
+t_home
+mkdir -p "$HOME/.local/bin"
+ln -s "$REPO/bin/git-ssh-doctor" "$HOME/.local/bin/git-ssh-doctor"                                 # as 0.2.x installed it
+printf '#!/bin/sh\necho mine\n' >"$HOME/.local/bin/age-env" && chmod +x "$HOME/.local/bin/age-env" # the user's own
+t_install >/dev/null 2>&1 || fail "install failed over the retired links"
+[[ ! -e $HOME/.local/bin/git-ssh-doctor && ! -L $HOME/.local/bin/git-ssh-doctor ]] || fail "the old git-ssh-doctor link was left behind"
+assert_eq "$("$HOME/.local/bin/age-env")" mine "a file of the user's own named age-env is left alone"
+out=$("$REPO/install" --check --no-systemd 2>&1) || fail "drift after retiring the links: $out"
 echo "secrets: ok"

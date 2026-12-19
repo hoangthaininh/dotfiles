@@ -82,7 +82,8 @@ sudo apt install -y $(./install --deps)   # packages the modules use (--headless
 ./doctor  [--sign] [--online] [--no-systemd] [--json] [--version] [module...]
 ./restore --list | [-n] <run>     # undo an install
 dotfiles identity add | list | remove <id>   # identities by questions (or flags)
-age-env   init | edit [file] | recipients [file]
+dotfiles secrets init | edit [file] | recipients [file]   # age-encrypted .env files
+dotfiles doctor identity [--online] [--sign]             # the SSH + Git identities alone
 make check                        # lint + all tests: required before every commit (check-fast: pre-push)
 make release / make publish       # cut a release (version from CHANGELOG.md), then publish it
 ```
@@ -93,8 +94,7 @@ make release / make publish       # cut a release (version from CHANGELOG.md), t
 | `./install --check` | Exits 1 if anything on this machine differs from the repo (drift). |
 | `./restore` | Puts back every file an install run replaced. What is there now is backed up first, so a restore can itself be undone. The newest 20 runs are kept. |
 | `./doctor` | Runs `install --check`, then every module's invariant checks. `--online` authenticates against the forges and checks the `gh` logins. `--sign` makes a signed test commit per identity. `--json` prints one machine-readable report on stdout ([schema](docs/healthcheck.md#machine-readable-report-fleets)). Exit 0: nothing failed. |
-| `dotfiles` | One command on your `PATH` for the engine (`dotfiles install`, `doctor`, `restore`, `version`) and for identities: `identity add` asks for a name and an e-mail and derives the rest, `list`, `remove` (keeps old signatures verifiable) ([ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)). |
-| `age-env` | Creates your age identity and edits encrypted `.env.age` files; the plaintext exists only in memory, and only while you edit ([secrets.md](docs/secrets.md)). |
+| `dotfiles` | **The** command on your `PATH`, for everything the engine does ([ADR 0047](docs/adr/0047-one-command.md)): `install`, `doctor`, `restore`, `update`, `version`; identities (`identity add` asks for a name and an e-mail and derives the rest, `list`, `register`, `remove`, which keeps old signatures verifiable; [ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)); and `secrets`: your age identity and encrypted `.env.age` files, whose plaintext exists only in memory, only while you edit ([secrets.md](docs/secrets.md)). |
 
 Only one `./install` or `./restore` runs at a time; `--check`, `--dry-run` and the doctor wait for it.
 
@@ -108,7 +108,7 @@ Only one `./install` or `./restore` runs at a time; `--check`, `--dry-run` and t
 | `zsh` | Shared `~/.config/zsh`, a managed block in the local `~/.zshrc`; Node per directory; fzf, zoxide, direnv, eza, bat | [zsh.md](docs/zsh.md) |
 | `starship` | Prompt: any font, terminal-theme colours, the repo's identity | [zsh.md](docs/zsh.md#prompt) |
 | `tmux` | Ctrl-Space prefix, splits that keep the directory, clipboard, F12 for nested tmux; `tp` (a session per project) | [tmux.md](docs/tmux.md) |
-| `secrets` | direnv helpers (`use_age_env`, `use_sops_env`, `use_op_env`) and `age-env`; encrypted `.env.age` files, never plaintext on disk | [secrets.md](docs/secrets.md) |
+| `secrets` | direnv helpers (`use_age_env`, `use_sops_env`, `use_op_env`) and `dotfiles secrets`; encrypted `.env.age` files, never plaintext on disk | [secrets.md](docs/secrets.md) |
 | `agents` | Machine-wide rules for AI agents (Claude Code, Codex): a managed block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; secrets denied and attribution off in `~/.claude/settings.json`, merged with your own settings | [ADR 0030](docs/adr/0030-agents.md) |
 | `healthcheck` | A systemd user timer that runs `./doctor --online` monthly, notifies only on problems, and keeps `last.json` for fleet tools | [healthcheck.md](docs/healthcheck.md) |
 
@@ -187,7 +187,7 @@ starship/ tmux/ secrets/ agents/ healthcheck/
 ssh/known_hosts.pinned          GitHub and GitLab host keys (make refresh-hostkeys)
 examples/profile/               a fictional profile layer: the tests use it; start yours from it
 profile/                        YOUR profile layer: your own (private) repository, ignored by the engine
-bin/                            git-ssh-doctor, gh-identity (~/.local/bin/gh), age-env, dotfiles-healthcheck
+bin/                            dotfiles, gh-identity (~/.local/bin/gh), dotfiles-healthcheck
 local.env.example               the engine's machine-local values (a profile adds its own)
 docs/                           guides, module contract, conventions, ADRs
 tests/                          tests/run + *.test.sh

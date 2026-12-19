@@ -114,7 +114,7 @@ printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
 assert_eq "$(scan "$fx.2" | grep -c .)" 1 "a # in quotes does not end the code"
 assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
-mapfile -t files < <(cd "$REPO" && git ls-files bootstrap install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \
+mapfile -t files < <(cd "$REPO" && git ls-files bootstrap install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' identity/doctor secrets/age-env tests/run tests/helpers.sh \
   | grep -vx 'lib/platform.sh' | sed "s|^|$REPO/|")
 # And every test: the macOS job runs them all (Makefile ci-macos), on BSD tools.
 for t in "$REPO"/tests/*.test.sh; do [[ $t == */portability.test.sh ]] || files+=("$t"); done # not this file: its fixtures are the forbidden forms

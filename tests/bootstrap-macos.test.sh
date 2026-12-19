@@ -27,7 +27,7 @@ assert_contains "$out" "macOS: experimental (ADR 0043)" "the experiment says so"
 [[ ! -e $HOME/engine ]] || fail "a dry run created the engine"
 # The engine under macOS's bash 3.2 (Homebrew's not first on PATH): a clear
 # message, from every entry point, not a parse error.
-for e in install doctor restore bin/dotfiles bin/git-ssh-doctor; do
+for e in install doctor restore bin/dotfiles identity/doctor; do
   out=$(/bin/bash "$REPO/$e" --help 2>&1) && fail "$e ran under bash 3.2"
   assert_contains "$out" "needs bash 5 or later" "$e under bash 3.2: said so"
 done

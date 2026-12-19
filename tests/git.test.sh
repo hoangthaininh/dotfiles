@@ -51,7 +51,7 @@ fi
 t_home
 t_install >/dev/null 2>&1 || fail "install failed"
 rm -f "$HOME/.config/git/identities.gitconfig"
-out=$("$REPO/bin/git-ssh-doctor" 2>&1) && fail "git-ssh-doctor passed without any identity"
-[[ $out != *"FAIL : "* ]] || fail "git-ssh-doctor checked an empty forge name"
+out=$("$REPO/identity/doctor" 2>&1) && fail "the identity doctor passed without any identity"
+[[ $out != *"FAIL : "* ]] || fail "the identity doctor checked an empty forge name"
 assert_contains "$out" "github.com: " "falls back to checking github.com"
 echo "git: ok"

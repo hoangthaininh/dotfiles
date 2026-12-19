@@ -47,9 +47,9 @@ Out of scope: the forges' own security, the operating system and its packages, f
 
 | Threat | Control | Evidence |
 |---|---|---|
-| A process copies a key file | Every identity key requires a passphrase; keys are used through the agent | `git-ssh-doctor` passphrase check; ADR 0009, 0025 |
+| A process copies a key file | Every identity key requires a passphrase; keys are used through the agent | `dotfiles doctor identity` passphrase check; ADR 0009, 0025 |
 | A key is offered to the wrong host | `IdentitiesOnly yes` and `IdentityFile none` in `Host *`; routes only by tag and real forge name | Mutants *drop Host \* defaults*, *default keys offered when unrouted*, *default route without originalhost* |
-| A URL or alias chooses the key | No `<forge>-<tag>` aliases; the key follows `core.sshCommand -P <tag>` from the directory | Off-route checks in `git-ssh-doctor`; mutant *sshCommand without tag*; ADR 0023 |
+| A URL or alias chooses the key | No `<forge>-<tag>` aliases; the key follows `core.sshCommand -P <tag>` from the directory | Off-route checks in `dotfiles doctor identity`; mutant *sshCommand without tag*; ADR 0023 |
 | A signature cannot be verified later, or a retired key keeps verifying | `allowed_signers` maps e-mail ↔ key; retired keys go to `allowed_signers.history` with `valid-before` | Mutant *signer with wrong email*; `--sign` makes and verifies a commit per identity |
 | Agent forwarding exposes keys to a server | `ForwardAgent no`, enforced by the host template lint | Mutant *ForwardAgent yes*; `tests/ssh-hosts.test.sh` |
 
@@ -66,7 +66,7 @@ Out of scope: the forges' own security, the operating system and its packages, f
 
 | Threat | Control | Evidence |
 |---|---|---|
-| A forged forge host key on first connection (TOFU) | Forges use only `known_hosts.pinned`, `StrictHostKeyChecking yes`; pins come from authenticated sources | Mutants *forges not pinned-only*, *GitLab ED25519 pin missing*; `git-ssh-doctor` fingerprint checks |
+| A forged forge host key on first connection (TOFU) | Forges use only `known_hosts.pinned`, `StrictHostKeyChecking yes`; pins come from authenticated sources | Mutants *forges not pinned-only*, *GitLab ED25519 pin missing*; `dotfiles doctor identity` fingerprint checks |
 | HTTPS pushes bypass SSH identity routing | `pushInsteadOf` rewrites every HTTPS push of a forge to SSH | Mutant *no HTTPS push rewrite* |
 
 ### Input: profile layers, `local.env`, repository content
@@ -87,7 +87,7 @@ Out of scope: the forges' own security, the operating system and its packages, f
 
 | Threat | Control | Evidence |
 |---|---|---|
-| Plaintext secrets on disk | `.env.age` is decrypted straight into direnv's parser; `age-env edit` keeps plaintext in `$XDG_RUNTIME_DIR` only, and refuses without it | `tests/secrets.test.sh`; doctor round trip |
+| Plaintext secrets on disk | `.env.age` is decrypted straight into direnv's parser; `dotfiles secrets edit` keeps plaintext in `$XDG_RUNTIME_DIR` only, and refuses without it | `tests/secrets.test.sh`; doctor round trip |
 | A secret value is executed | Decrypted text goes through direnv's dotenv parser, never `eval`ed raw | Mutant *secrets: .env values executed* |
 | A secret is committed | Plaintext `.env*` ignored globally (encrypted files allowed); gitleaks in pre-commit and over every commit in CI | `tests/secrets.test.sh` (ignore rules); CI gitleaks step |
 

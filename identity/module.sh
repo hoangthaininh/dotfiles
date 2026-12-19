@@ -308,7 +308,8 @@ module_install() {
     [[ -n ${IDENTITY_FILE[$id]:-} ]] || remove_file "$f"
   done
 
-  link "$DOTFILES/bin/git-ssh-doctor" "$HOME/.local/bin/git-ssh-doctor"
+  # Retired command (ADR 0047): `dotfiles doctor identity` does what it did.
+  retire_link "$HOME/.local/bin/git-ssh-doctor" "$DOTFILES/bin/git-ssh-doctor"
   link "$DOTFILES/bin/dotfiles" "$HOME/.local/bin/dotfiles"
   _identity_gh_wrapper
 }
@@ -345,5 +346,5 @@ _identity_gh_wrapper() {
 }
 
 module_doctor() {
-  "$DOTFILES/bin/git-ssh-doctor" "$@"
+  "$DOTFILES/identity/doctor" "$@"
 }

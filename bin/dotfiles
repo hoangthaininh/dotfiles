@@ -10,6 +10,12 @@
 #        dotfiles identity list                   every identity, its directories, key, account
 #        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
 #        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
+#        dotfiles secrets init                    create your age identity (once per machine)
+#        dotfiles secrets edit [file]             edit an age-encrypted .env (default .env.age)
+#        dotfiles secrets recipients [file]       who can decrypt that file's directory's secrets
+#
+# `dotfiles doctor identity [--online] [--sign]` checks the SSH + Git identities
+# alone. Every engine command is a `dotfiles` command (ADR 0047).
 #
 # identity add options (each answers one question; --yes asks nothing):
 #   --name TEXT        what this identity is (a person, a client, a project)
@@ -540,9 +546,12 @@ case ${1:-} in
     update "$@"
     ;;
   install | doctor | restore)
+    # Not exec: the EXIT trap must still remove this run's scratch directory.
     cmd=$1
     shift
-    exec "$DOTFILES/$cmd" "$@"
+    rc=0
+    "$DOTFILES/$cmd" "$@" || rc=$?
+    exit "$rc"
     ;;
   version | --version) dotfiles_version ;;
   identity)
@@ -555,6 +564,12 @@ case ${1:-} in
       remove) shift && platform_require write && identity_remove "$@" ;;
       *) die2 "dotfiles identity add|list|register|remove (see dotfiles --help)" ;;
     esac
+    ;;
+  secrets)
+    shift
+    rc=0
+    "$DOTFILES/secrets/age-env" "$@" || rc=$?
+    exit "$rc"
     ;;
   -h | --help | help | "") usage ;;
   *) die2 "unknown command '$1' (see dotfiles --help)" ;;

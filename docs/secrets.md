@@ -8,17 +8,17 @@ Design: [ADR 0027](adr/0027-secrets-age-direnv.md).
 
 ```text
 ~/.config/direnv/lib/dotfiles-secrets.sh  → symlink to secrets/direnv-lib.sh: use_age_env, use_sops_env, use_op_env
-~/.local/bin/age-env                      → symlink to bin/age-env: init, edit, recipients
-~/.config/age/keys.txt                      your age identity (600; create with age-env init)
+dotfiles secrets                          → secrets/age-env: init, edit, recipients
+~/.config/age/keys.txt                      your age identity (600; create with dotfiles secrets init)
 ```
 
 ## Use it
 
 ```bash
 sudo apt install -y age direnv   # once
-age-env init                     # once per machine; back up ~/.config/age/keys.txt offline
+dotfiles secrets init            # once per machine; back up ~/.config/age/keys.txt offline
 cd ~/Workspace/clients/acme/api
-age-env edit                     # opens .env.age's plaintext in $EDITOR (dotenv: NAME=value)
+dotfiles secrets edit            # opens .env.age's plaintext in $EDITOR (dotenv: NAME=value)
 echo use_age_env >>.envrc && direnv allow
 ```
 
@@ -33,14 +33,14 @@ Commit `.env.age` (and `.envrc`); never a plaintext `.env` (the global git ignor
 
 ## Share with a team
 
-List every member's public key (`age-env init` prints it; `age-keygen -y ~/.config/age/keys.txt` shows it again) in a `.age-recipients` file next to `.env.age`, one per line, and commit it.
-`age-env edit` encrypts to everyone listed; `age-env recipients` shows who that is.
-Removing someone: delete their line, run `age-env edit` (it re-encrypts), **and rotate the secrets** — they may have kept a copy.
+List every member's public key (`dotfiles secrets init` prints it; `age-keygen -y ~/.config/age/keys.txt` shows it again) in a `.age-recipients` file next to `.env.age`, one per line, and commit it.
+`dotfiles secrets edit` encrypts to everyone listed; `dotfiles secrets recipients` shows who that is.
+Removing someone: delete their line, run `dotfiles secrets edit` (it re-encrypts), **and rotate the secrets** — they may have kept a copy.
 
 ## Guarantees and limits
 
 - Decryption output goes straight to direnv's dotenv parser: values are data, never executed. A file that does not decrypt loads nothing.
-- `age-env edit` keeps the plaintext only in `$XDG_RUNTIME_DIR` (memory, mode 700) while the editor runs, and refuses to run without it.
+- `dotfiles secrets edit` keeps the plaintext only in `$XDG_RUNTIME_DIR` (memory, mode 700) while the editor runs, and refuses to run without it.
 - The variables are visible to every process started in that directory, as any environment variable is. Secrets that must not reach child processes need a different tool.
 - Losing `keys.txt` loses access to every file encrypted only to you: back it up, or add a second recipient.
 

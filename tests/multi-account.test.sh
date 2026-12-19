@@ -89,7 +89,7 @@ printf '[identity]\n\tdir = ~/Workspace/plain\n\ttag = plain\n\tname = Plain\n\t
 ssh-keygen -q -t ed25519 -N '' -C t -f "$HOME/.ssh/id_ed25519_plain"
 echo "EMAIL_PLAIN=plain@test.invalid" >>"$DOTFILES_LOCAL_ENV"
 REPO=$r t_install >/dev/null 2>&1 || fail "install failed with an identity without a passphrase field"
-out=$("$r/bin/git-ssh-doctor" 2>&1) && fail "an unencrypted key passed although no passphrase policy was given"
+out=$("$r/identity/doctor" 2>&1) && fail "an unencrypted key passed although no passphrase policy was given"
 assert_contains "$out" "id_ed25519_plain has NO passphrase" "absent passphrase means required"
 
 # The e-mail can live in the (private) profile; local.env still wins.

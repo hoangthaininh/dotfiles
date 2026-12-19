@@ -32,7 +32,7 @@ lint: ## shellcheck + shfmt (bash), zsh -n (zsh); fails if a tool is missing
 	@# set -e off — every such call must be deliberate and commented. (Sourced
 	@# module files cannot be checked this way: shellcheck cannot see that install
 	@# runs them under set -e; install's inherit_errexit covers $$( ) for them.)
-	@shellcheck -o check-set-e-suppressed install restore $$(git ls-files 'bin/*' 'tmux/bin/*' | while read -r f; do grep -lq 'set -e' "$$f" && echo "$$f"; done)
+	@shellcheck -o check-set-e-suppressed install restore $$(git ls-files 'bin/*' 'tmux/bin/*' identity/doctor secrets/age-env | while read -r f; do grep -lq 'set -e' "$$f" && echo "$$f"; done)
 	@# A script without the executable bit in git is silently skipped (hooks) or fails on a fresh clone.
 	@# git records the working tree's bit on `git add`; CI checks out the committed one.
 	@bad=$$(git ls-files --cached --others --exclude-standard 2>/dev/null \

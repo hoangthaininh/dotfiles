@@ -5,7 +5,7 @@
 #
 #   ~/.config/direnv/lib/dotfiles-secrets.sh → symlink to secrets/direnv-lib.sh
 #                                              (use_age_env, use_sops_env, use_op_env)
-#   ~/.local/bin/age-env                     → symlink to bin/age-env (init, edit)
+#   `dotfiles secrets init|edit|recipients` runs secrets/age-env (ADR 0047)
 #   ~/.config/age/                             700; keys.txt (your identity) must be 600
 
 # shellcheck disable=SC2034  # read by ./install --list
@@ -19,7 +19,8 @@ SECRETS_AGE_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/age
 
 module_install() {
   link "$DOTFILES/secrets/direnv-lib.sh" "$HOME/.config/direnv/lib/dotfiles-secrets.sh"
-  link "$DOTFILES/bin/age-env" "$HOME/.local/bin/age-env"
+  # Retired command (ADR 0047): `dotfiles secrets` does what it did.
+  retire_link "$HOME/.local/bin/age-env" "$DOTFILES/bin/age-env"
   ensure_dir "$SECRETS_AGE_DIR" 700
 }
 
@@ -32,7 +33,7 @@ module_doctor() {
   if [[ -f $id ]]; then
     if [[ $(file_mode "$id") == 600 ]]; then pass "age identity is 600"; else fail "$(tildify "$id") is $(file_mode "$id") — chmod 600 $(tildify "$id")"; fi
   else
-    info "no age identity yet — age-env init (only needed to use encrypted .env files)"
+    info "no age identity yet — dotfiles secrets init (only needed to use encrypted .env files)"
   fi
   if ! command -v age >/dev/null || ! command -v direnv >/dev/null; then
     if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "age or direnv not installed — $(pkg_hint age direnv)"; else info "age/direnv not installed — round trip skipped"; fi

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# git-ssh-doctor — verify the SSH + Git identity invariants on this machine.
+# identity/doctor — the identity module's checks: the SSH + Git identity
+# invariants on this machine. Run through the doctor (ADR 0047):
 #
-#   git-ssh-doctor            offline: permissions, agent, SSH/Git routing, pinned host keys
-#   git-ssh-doctor --sign     + make and verify a signed commit per identity
-#   git-ssh-doctor --online   + real `ssh -T` to the forges, gh logins
+#   dotfiles doctor identity            offline: permissions, agent, SSH/Git routing, pinned host keys
+#   dotfiles doctor identity --sign     + make and verify a signed commit per identity
+#   dotfiles doctor identity --online   + real `ssh -T` to the forges, gh logins
 #
 # Identities are discovered from the DEPLOYED git config (includeIf), then
 # cross-checked against the dotfiles registry. Changes nothing durable: probe
-# repositories (.git-ssh-doctor.XXXXXX) are created inside each identity
+# repositories (.dotfiles-doctor.XXXXXX) are created inside each identity
 # directory — includeIf only applies there — and removed on exit; --sign
 # commits only into them. Exit 0 = no FAIL.
 # shellcheck disable=SC2088  # messages print literal "~/…" paths on purpose
@@ -319,7 +320,7 @@ check_identity() {
   mapfile -t forges < <(forges_of "$id")
   ALL_FORGES+=("${forges[@]}")
 
-  p=$(mktemp -d "${dir%/}/.git-ssh-doctor.XXXXXX")
+  p=$(mktemp -d "${dir%/}/.dotfiles-doctor.XXXXXX")
   PROBES+=("$p")
   git init -q "$p"
   gc() { git -C "$p" config "$@" 2>/dev/null; }
@@ -404,7 +405,7 @@ check_identity() {
   done
 
   if ((SIGN)); then
-    if git -C "$p" commit -q --allow-empty -m git-ssh-doctor >/dev/null 2>"$TMP/err" \
+    if git -C "$p" commit -q --allow-empty -m "dotfiles doctor" >/dev/null 2>"$TMP/err" \
       && [[ $(git -C "$p" log -1 --format=%G?) == G ]]; then
       pass "signed + verified commit: $(git -C "$p" log -1 --format='%G? %GS')"
     else fail "sign/verify failed: $(head -c 200 "$TMP/err") $(git -C "$p" log -1 --format='%G? %GS' 2>/dev/null)"; fi
