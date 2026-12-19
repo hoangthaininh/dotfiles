@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- [docs/macos-acceptance.md](docs/macos-acceptance.md): the steps a person runs on a real Mac before macOS leaves "experimental" (the Keychain, launchd, notifications, Homebrew's installer).
+
 ## [0.2.12] - 2026-12-20
 
 ### Fixed
