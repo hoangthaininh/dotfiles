@@ -28,10 +28,10 @@ Beyond the seams, macOS brings:
 - **Milestones:**
   - P4.0: the seams' darwin branches and a macOS CI job.
   - P4.1: a bootstrap that starts under bash 3.2, then Homebrew. Done as follows:
-    - The first statement of `main` hands over to `_bash5`, written for bash 3.2. It checks macOS 15+ on Apple silicon and the Xcode command line tools, installs Homebrew and bash, and runs `main` again under bash 5.
+    - The first statement of `main` hands over to `_bash5`, written for bash 3.2. It checks the options first (`--help` prints, a typo stops; nothing is installed before), then the Mac (`_macos_gate`, which `main` runs too when bash 5 is there from the start: the opt-in, macOS 15+ on Apple silicon, the Xcode command line tools). Then it installs Homebrew, unless `--no-sudo` was given or the download failed, and bash, and runs `main` again under bash 5. Homebrew's bash path is fixed and checked to be bash 5, so a broken install cannot restart under bash 3.2 forever, and a restarted copy never restarts again.
     - It does not download the script again: the copy is `declare -f`, bash's reconstruction of the functions it already parsed. A piped script cannot be read twice.
     - Packages come from Homebrew (`MODULE_DEPS_BREW` per module); `--help` is text kept in the script.
-    - While the experiment only reads, the install step is a dry run.
+    - While the experiment only reads, the install step is a dry run, outside the resumable steps, so that no marker claims an install that did not happen.
   - P4.2: the modules (the Keychain, launchd, `pbcopy`, `path_helper`, case-insensitive identity directories, which get an ADR of their own).
   - P4.3: doctor and mutation tests on macOS.
   - P4.4: acceptance and documentation, then leave "experimental".

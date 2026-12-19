@@ -62,7 +62,7 @@ for m in "${DEFAULT_MODULES[@]}"; do
     source "$m/module.sh"
     d=${MODULE_DESC//|/\\|}
     # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
-    printf '| `%s` | %s | %s | %s | %s |\n' "$m" "$d" "${MODULE_DEPS[*]}" "${MODULE_DEPS_DESKTOP[*]}" "${MODULE_DEPS_BREW[*]:-(macOS has them)}"
+    printf '| `%s` | %s | %s | %s | %s |\n' "$m" "$d" "${MODULE_DEPS[*]}" "${MODULE_DEPS_DESKTOP[*]}" "${MODULE_DEPS_BREW[*]:-none}"
   )
 done
 

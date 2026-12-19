@@ -17,10 +17,11 @@ Usage: ./install [options] [module...]      (default: lib/modules.sh)
       --check       like --dry-run, but exit 1 if anything would change (drift)
       --no-systemd  do not touch systemd --user units (tests, CI, containers)
   -v, --verbose     also list items that are already up to date
-  -l, --list        list modules and their package dependencies
+  -l, --list        list modules and their package dependencies (this system's names)
       --version     print the engine's version
-      --deps        print the apt packages the modules need, one line
-                    (sudo apt install -y $(./install --deps))
+      --deps        print the packages the modules need, one line: apt's on
+                    Linux (sudo apt install -y $(./install --deps)), Homebrew's
+                    on macOS (brew install $(./install --deps); ADR 0043)
       --headless    with --deps: leave out packages that only serve a
                     graphical session (a server, a container; ADR 0038)
   -h, --help        show this help
@@ -279,7 +280,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 
 | Module | What it manages | Packages (Ubuntu) | Desktop only | Packages (macOS, Homebrew) |
 |---|---|---|---|---|
-| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent | openssh-client |  | (macOS has them) |
+| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent | openssh-client |  | none |
 | `git` | Git: defaults, SSH commit signing, fail-closed identity, delta as the pager | git git-delta |  | git-delta |
 | `identity` | Per-directory identities: email, SSH key route, signing key, allowed signers | git openssh-client gh |  | gh |
 | `zsh` | Zsh: layered config, lazy nvm, fzf/zoxide/direnv/eza/bat, deferred ZLE plugins | zsh zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd-find |  | zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd |
@@ -287,7 +288,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `tmux` | tmux: Ctrl-Space prefix, splits keep the directory, clipboard, F12 nesting, tmux-project | tmux | wl-clipboard | tmux |
 | `secrets` | Secrets: age-encrypted .env files loaded by direnv, never written in plaintext | direnv age |  | direnv age |
 | `agents` | AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged | jq |  | jq |
-| `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin | (macOS has them) |
+| `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin | none |
 
 ## Keys
 

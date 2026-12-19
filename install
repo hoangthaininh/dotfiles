@@ -6,10 +6,11 @@
 #       --check       like --dry-run, but exit 1 if anything would change (drift)
 #       --no-systemd  do not touch systemd --user units (tests, CI, containers)
 #   -v, --verbose     also list items that are already up to date
-#   -l, --list        list modules and their package dependencies
+#   -l, --list        list modules and their package dependencies (this system's names)
 #       --version     print the engine's version
-#       --deps        print the apt packages the modules need, one line
-#                     (sudo apt install -y $(./install --deps))
+#       --deps        print the packages the modules need, one line: apt's on
+#                     Linux (sudo apt install -y $(./install --deps)), Homebrew's
+#                     on macOS (brew install $(./install --deps); ADR 0043)
 #       --headless    with --deps: leave out packages that only serve a
 #                     graphical session (a server, a container; ADR 0038)
 #   -h, --help        show this help

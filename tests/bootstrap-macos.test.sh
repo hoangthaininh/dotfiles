@@ -15,6 +15,9 @@ t_home
 # Without the opt-in: refused at once, by bash 3.2 itself.
 out=$(/bin/bash <(cat "$REPO/bootstrap") --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "macOS ran without the opt-in"
 assert_contains "$out" "macOS support is experimental" "no opt-in: refused"
+# --help under bash 3.2 prints the help, the header itself, and installs nothing.
+out=$(DOTFILES_EXPERIMENTAL_MACOS=1 /bin/bash <(cat "$REPO/bootstrap") --help 2>&1) || fail "--help failed under bash 3.2: $out"
+assert_eq "$out" "$(awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$REPO/bootstrap")" "--help under bash 3.2 is the header"
 # With it: bash 3.2 hands over to bash 5, which prints the plan.
 out=$(DOTFILES_EXPERIMENTAL_MACOS=1 /bin/bash <(cat "$REPO/bootstrap") --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) \
   || fail "the piped bootstrap failed under bash 3.2: $out"
