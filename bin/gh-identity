@@ -47,6 +47,9 @@ lookup() {
   local here phys best='' len=0 dir real_dir id gh p d
   here=$PWD phys=$(pwd -P)
   [[ -r $map ]] || return 0
+  # macOS: the disk ignores case, and pwd keeps the case that was typed
+  # (cd ~/workspace/acme is ~/Workspace/Acme): compare the same way (ADR 0045).
+  [[ $(uname -s) != Darwin ]] || shopt -s nocasematch
   while IFS=$'\t' read -r dir id gh; do
     [[ -n $dir && $dir != \#* ]] || continue
     # Compare logical and physical spellings of both sides (symlinked dirs).
@@ -59,6 +62,7 @@ lookup() {
       done
     done
   done <"$map"
+  shopt -u nocasematch
   printf '%s' "$best"
 }
 

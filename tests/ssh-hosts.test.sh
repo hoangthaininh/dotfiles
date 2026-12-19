@@ -21,7 +21,7 @@ out=$(inst --check) && fail "--check missed a newly enabled host"
 assert_contains "$out" "drift: 1 item(s)" "enabling a host must be reported as drift, not as an error"
 inst >/dev/null || fail "install failed with an enabled host"
 grep -q '^    HostName box.test.invalid$' "$D/40-box.conf" || fail "host not rendered from local.env"
-assert_eq "$(stat -c %a "$D/40-box.conf")" "600" "host file mode"
+assert_eq "$(t_mode "$D/40-box.conf")" "600" "host file mode"
 
 # --- doctor: one existing key per host ---------------------------------------------
 out=$(doc) && fail "doctor accepted a host whose key does not exist"
@@ -55,13 +55,13 @@ rm -f "$D/50-alias.conf"
 printf '# GENERATED\nHost gone\n' >"$D/40-gone.conf"
 inst >/dev/null
 [[ ! -e $D/40-gone.conf ]] || fail "orphan 40-gone.conf (template left the repo) not removed"
-sed -i '/^SSH_HOSTS=/d; /^BOX_HOSTNAME=/d' "$DOTFILES_LOCAL_ENV"
+t_sed_i '/^SSH_HOSTS=/d; /^BOX_HOSTNAME=/d' "$DOTFILES_LOCAL_ENV"
 inst >/dev/null
 [[ ! -e $D/40-box.conf ]] || fail "disabled host file not removed"
 echo "SSH_HOSTS=no-such-host" >>"$DOTFILES_LOCAL_ENV"
 out=$(inst) && fail "unknown host in SSH_HOSTS accepted"
 assert_contains "$out" "unknown host 'no-such-host'" "unknown host message"
-sed -i '/^SSH_HOSTS=/d' "$DOTFILES_LOCAL_ENV"
+t_sed_i '/^SSH_HOSTS=/d' "$DOTFILES_LOCAL_ENV"
 
 # --- unsafe templates are refused at install, before anything is written ---------------
 refuse() { # refuse <expected message> <template line>

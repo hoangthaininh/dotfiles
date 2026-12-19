@@ -7,6 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- Two identity directories that differ only in case are refused: on macOS they are one directory, and a profile is shared between machines (ADR 0045).
+- The doctor's JSON report wrote its time with `date -Is`, which macOS lacks; it uses a form both systems have.
+- Identity ids derived from a name no longer depend on the system's `iconv`: "Công ty Á Châu" gives `cong-ty-a-chau` on Linux and macOS alike.
+- tmux: `WAYLAND_DISPLAY` is added to `update-environment` only when the list lacks it (a newer tmux has it by default; it appeared twice).
+- zsh: `~/.local/bin` comes first in `PATH` again after the profile's `env.d` files, so a directory they prepend can no longer shadow the `gh` wrapper (all systems).
+- The default ssh route (`Match … !tagged ?*`) also matches on OpenSSH before 10, where `!tagged *` never did (ADR 0046).
+- `./install`, `./doctor`, `./restore`, `dotfiles` and `git-ssh-doctor` under bash older than 5 say so and how to fix it, instead of failing on a shell option.
+
+### Added
+
+- On macOS (experimental), identities match their directories the way the disk does, whatever case is typed or written: `includeIf "gitdir/i:…"`, and the `gh` wrapper compares without case. The doctor finds `gh` from Homebrew too.
+- macOS (experimental, `DOTFILES_EXPERIMENTAL_MACOS=1`) now installs, not only reads (ADR 0046): ssh keeps passphrases in the Keychain; zsh puts `~/.local/bin` and Homebrew first after `path_helper`; tmux copies with `pbcopy`; the monthly check is a launchd LaunchAgent with notifications through `osascript`. The bootstrap's install step is real. Every test runs on the macOS CI runner.
+
 ### Changed
 
 - Release numbers are never reused (ADR 0044): a candidate that fails its acceptance test is abandoned, its number is recorded in `.github/release-skipped` with the reason, and the next release skips it. The published versions may therefore have gaps.

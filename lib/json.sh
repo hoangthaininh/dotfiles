@@ -1,6 +1,14 @@
 # shellcheck shell=bash
 # JSON output helpers (doctor --json, ADR 0028). Pure bash: no jq dependency.
 
+# rfc3339_now — the local time as RFC 3339, 2026-12-18T10:00:00+07:00: date's
+# %z (+0700, the same on GNU and BSD) with the colon RFC 3339 requires.
+rfc3339_now() {
+  local t
+  t=$(date +%Y-%m-%dT%H:%M:%S%z)
+  printf '%s:%s\n' "${t%??}" "${t: -2}"
+}
+
 # json_str <text> — <text> as a JSON string literal (quotes included).
 json_str() {
   local s=$1 out='' c i

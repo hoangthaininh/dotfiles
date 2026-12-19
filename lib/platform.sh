@@ -7,8 +7,8 @@
 #
 # Linux is supported. macOS (15 or later, Apple silicon) is EXPERIMENTAL
 # (ADR 0043): its branches are tested on a macOS CI runner, and it runs only
-# with DOTFILES_EXPERIMENTAL_MACOS=1 — and, until the modules are ported
-# (P4.2), only to READ: dry runs, checks, the doctor. Any other system is
+# with DOTFILES_EXPERIMENTAL_MACOS=1 (the modules are ported, ADR 0045 and
+# 0046; no person has run them on a real Mac yet). Any other system is
 # refused with a clear message.
 
 # platform_os — linux, darwin, or other.
@@ -25,17 +25,14 @@ _PLATFORM_OS=$(platform_os)
 # platform_require <read|write> — die unless this system may do this (fail
 # closed: a half-working install on an untested system is worse than none).
 # read: a dry run, a check, the doctor; write: anything that changes $HOME or
-# the profile.
+# the profile. Today both need the same thing; callers say which they do, so
+# that a system can again be limited to reading without touching them.
 platform_require() {
   case $_PLATFORM_OS in
     linux) return 0 ;;
     darwin) # darwin-only {
       [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] \
         || die "macOS support is experimental (docs/adr/0043-macos.md): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
-      # The modules are not ported yet: an identity directory on a disk that
-      # ignores case could commit as the wrong identity (ADR 0043).
-      [[ ${1:-write} == read ]] \
-        || die "on macOS the experiment only reads for now (--dry-run, --check, ./doctor): the modules are not ported yet (docs/adr/0043-macos.md)"
       ;; # darwin-only }
     *) die "unsupported system: $(uname -s) (supported: Linux; macOS experimental — docs/adr/0043-macos.md)" ;;
   esac

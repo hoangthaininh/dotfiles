@@ -26,7 +26,7 @@ The configuration exists to keep these four statements true. `./doctor` checks e
 
 | | Invariant | Mechanism |
 |---|---|---|
-| **I1** | One directory → one identity, for email **and** SSH key, from one source | `includeIf "gitdir:<dir>/"` loads the identity file, which sets email, signing key and `core.sshCommand = ssh -P <tag>` |
+| **I1** | One directory → one identity, for email **and** SSH key, from one source | `includeIf "gitdir:<dir>/"` (on macOS `gitdir/i:`, as its disk ignores case: ADR 0045) loads the identity file, which sets email, signing key and `core.sshCommand = ssh -P <tag>` |
 | **I2** | Every off-route path **stops** instead of silently using another identity | No global `user.email` + `user.useConfigOnly`; `Host *`: `IdentitiesOnly yes` and `IdentityFile none` (no implicit `~/.ssh/id_*` keys); routes are selected by tag, never by URL or alias |
 | **I3** | No key ever leaves this machine | `ForwardAgent no` for every host |
 | **I4** | No host key is trusted on first use for the forges | Keys pinned in the repo (`ssh/known_hosts.pinned`); every forge in the registry uses only that file with `StrictHostKeyChecking yes`; no alias of a forge exists, and the doctor fails on one |

@@ -10,12 +10,32 @@ export REPO
 # shell. Helpers are often called from subshells — `$(t_tmpdir)`, `( t_home )`
 # — where variable updates are lost and EXIT traps are reset, so per-item
 # bookkeeping in variables leaks. A root directory plus a pid file does not.
-T_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test.XXXXXX")
+_t_tmp=${TMPDIR:-/tmp}
+# No //, and no link on the way: macOS's $TMPDIR ends in / and lies under
+# /var, a link to /private/var — a real $HOME (/Users/…) has neither.
+T_ROOT=$(mktemp -d "${_t_tmp%/}/dotfiles-test.XXXXXX")
+T_ROOT=$(cd -- "$T_ROOT" && pwd -P)
 export T_ROOT
+# _t_sockdir — where this test's sockets live (tmux, gpg-agent): $T_ROOT, or
+# on macOS a short directory in /tmp — $TMPDIR is long there, and a socket's
+# path has 104 bytes. Named in $T_ROOT/sockdir, removed with $T_ROOT.
+_t_sockdir() {
+  if [[ $_PLATFORM_OS != darwin ]]; then
+    printf '%s\n' "$T_ROOT"
+    return
+  fi
+  [[ -f $T_ROOT/sockdir ]] || mktemp -d /tmp/dft.XXXXXX >"$T_ROOT/sockdir"
+  cat "$T_ROOT/sockdir"
+}
 _t_cleanup() {
-  local pid sock
+  local rc=$? pid sock
+  # Stopped by set -e inside a function (the ERR trap below sees only the
+  # top level): at least say so, with the status.
+  ((rc == 0)) || [[ -n ${T_FAILED:-} ]] || echo "not ok: the test stopped with status $rc (a command failed under set -e)" >&2
   # tmux servers started by tests (TMUX_TMPDIR, set by t_home, points here).
-  for sock in "$T_ROOT"/tmux/tmux-*/* "$T_ROOT"/*.tmux; do
+  local sd=$T_ROOT
+  [[ ! -f $T_ROOT/sockdir ]] || sd=$(<"$T_ROOT/sockdir")
+  for sock in "$sd"/tmux/tmux-*/* "$sd"/*.tmux; do
     # Already gone is fine; under `set -e` a failing kill would end the cleanup.
     if [[ -S $sock ]]; then tmux -S "$sock" kill-server 2>/dev/null || true; fi
   done
@@ -23,15 +43,17 @@ _t_cleanup() {
     while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$T_ROOT/agents"
   fi
   # gpg-agent started for a t_gpg key.
-  if [[ -d $T_ROOT/gnupg ]]; then GNUPGHOME=$T_ROOT/gnupg gpgconf --kill all 2>/dev/null || true; fi
+  if [[ -d $sd/gnupg ]]; then GNUPGHOME=$sd/gnupg gpgconf --kill all 2>/dev/null || true; fi
+  [[ $sd == "$T_ROOT" ]] || rm -rf -- "$sd"
   rm -rf -- "$T_ROOT"
 }
 
-# t_gpg — a throwaway OpenPGP signing key in $T_ROOT/gnupg: exports GNUPGHOME
+# t_gpg — a throwaway OpenPGP signing key in <sockdir>/gnupg: exports GNUPGHOME
 # (git and gpg use it) and sets T_GPG_KEY to its key id. Not in $( ):
 # the export must reach the caller. Its gpg-agent is stopped by the cleanup.
 t_gpg() {
-  export GNUPGHOME=$T_ROOT/gnupg
+  GNUPGHOME=$(_t_sockdir)/gnupg
+  export GNUPGHOME
   mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
   gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
     --quick-gen-key 'pgp <pgp@test.invalid>' ed25519 sign never 2>/dev/null
@@ -39,15 +61,41 @@ t_gpg() {
   [[ -n $T_GPG_KEY ]] || fail "t_gpg: no key was made"
 }
 trap _t_cleanup EXIT
+# A test that set -e stops says where, instead of failing without a word.
+_t_rc=0
+trap '_t_rc=$?; T_FAILED=1; echo "not ok: stopped by set -e: ${BASH_SOURCE[0]:-${0##*/}}:$LINENO: $BASH_COMMAND (exit $_t_rc)" >&2' ERR
 
 fail() {
   printf 'not ok: %s\n' "$*" >&2
+  T_FAILED=1
   exit 1
 }
 assert_eq() { [[ $1 == "$2" ]] || fail "${3:-assert_eq}: expected '$2', got '$1'"; }
 assert_contains() { [[ $1 == *"$2"* ]] || fail "${3:-assert_contains}: '$2' not in output"; }
 
 t_tmpdir() { mktemp -d "$T_ROOT/tmp.XXXXXX"; }
+
+# The engine's own seams (ADR 0039): the tests run on macOS too (ADR 0046).
+# shellcheck source=../lib/log.sh
+source "$REPO/lib/log.sh"
+# shellcheck source=../lib/platform.sh
+source "$REPO/lib/platform.sh"
+# On macOS the engine runs only when asked (ADR 0043): the test run asks. A
+# test of that refusal clears it for its own command.
+[[ $_PLATFORM_OS != darwin ]] || export DOTFILES_EXPERIMENTAL_MACOS=1
+
+# Portable forms of what GNU tools do in one flag (tests/portability.test.sh).
+t_mode() { file_mode "$1"; } # permission bits, e.g. 600
+# t_sed_i <sed script> <file> — edit in place (BSD sed needs a suffix).
+t_sed_i() { sed -i.t_bak -e "$1" "$2" && rm -f -- "$2.t_bak"; }
+# t_copy_tree <dst> — the repository's files (tracked and new, not ignored),
+# with their modes, into <dst>.
+t_copy_tree() {
+  mkdir -p "$1"
+  (cd "$REPO" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xpf - -C "$1"
+}
+# t_timeout <seconds> <command…> — the command, killed after <seconds> (exit 142).
+t_timeout() { perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$@"; }
 
 # t_home — isolated HOME with test identities, P1 keys and a private agent.
 #   personal, globex: passphrase "test-pass" (both loaded in the agent; ADR 0025)
@@ -67,7 +115,8 @@ t_home() {
   # $DOTFILES, so a test's copy of the repo uses its copy of the example).
   export PROFILE_PATH=examples/profile
   # Never talk to the user's tmux server: its own socket directory, no $TMUX.
-  export TMUX_TMPDIR=$T_ROOT/tmux
+  TMUX_TMPDIR=$(_t_sockdir)/tmux
+  export TMUX_TMPDIR
   mkdir -p "$TMUX_TMPDIR"
   unset TMUX TMUX_PANE
   export DOTFILES_LOCAL_ENV=$HOME/.config/dotfiles/local.env

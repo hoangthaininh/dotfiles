@@ -30,7 +30,11 @@ if command -v script >/dev/null; then
   printf 'x\n' >"$r/f"
   git -C "$r" add f
   printf 'y\n' >"$r/f"
-  out=$(script -qec "git -C '$r' diff" /dev/null 2>&1)
+  if [[ $_PLATFORM_OS == darwin ]]; then # BSD script: the command after the file
+    out=$(script -q /dev/null git -C "$r" diff 2>&1 </dev/null)
+  else
+    out=$(script -qec "git -C '$r' diff" /dev/null 2>&1)
+  fi
   assert_contains "$out" "DELTA| " "git diff on a terminal must go through delta"
 fi
 

@@ -6,14 +6,13 @@ source "$(dirname -- "$0")/helpers.sh"
 
 cfg=$REPO/starship/starship.toml
 # Nerd Font icons live in Unicode private-use areas; they render as boxes elsewhere.
-# UTF-8 locale: in C (CI containers) grep -P cannot express these code points,
-# errors out, and the check used to pass without running.
-if LC_ALL=C.UTF-8 grep -nP '[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]' "$cfg"; then
-  fail "starship.toml uses private-use (Nerd Font) code points"
-fi
-rc=0
-LC_ALL=C.UTF-8 grep -qP '[\x{E000}]' /dev/null 2>/dev/null || rc=$?
-((rc == 1)) || fail "grep -P cannot check code points here (rc $rc): the Nerd Font check would not run"
+# perl decodes the file as UTF-8 (any locale, GNU or BSD); a file that is not
+# valid UTF-8 fails the check instead of passing it unread.
+pua=$(perl -CSD -ne 'BEGIN { $SIG{__WARN__} = sub { die @_ } } print "$.: $_" if /[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]/' "$cfg") \
+  || fail "starship.toml could not be read as UTF-8"
+[[ -z $pua ]] || fail "starship.toml uses private-use (Nerd Font) code points: $pua"
+# The check itself sees such a code point.
+[[ -n $(printf '\xee\x80\x80\n' | perl -CSD -ne 'print if /[\x{E000}-\x{F8FF}]/') ]] || fail "the Nerd Font check sees nothing"
 if ! command -v starship >/dev/null; then
   echo "starship: not installed — prompt rendering skipped"
   exit 0

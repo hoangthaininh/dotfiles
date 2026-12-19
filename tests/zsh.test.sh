@@ -33,7 +33,7 @@ grep -q '^# >>> dotfiles' < <(head -n1 "$HOME/.zshrc") || fail "block was not mo
 grep -qx 'export PREPENDED=1' "$HOME/.zshrc" || fail "the prepended line was lost"
 
 # A deleted end marker must stop the install, not swallow the local lines.
-sed -i '/^# <<< dotfiles <<<$/d' "$HOME/.zshrc"
+t_sed_i '/^# <<< dotfiles <<<$/d' "$HOME/.zshrc"
 out=$(inst) && fail "install accepted an unbalanced block"
 assert_contains "$out" "unbalanced dotfiles block markers" "unbalanced marker message"
 grep -qx 'export APPENDED_BY_INSTALLER=1' "$HOME/.zshrc" || fail "local lines lost on an unbalanced block"
@@ -106,7 +106,12 @@ assert_contains "$out" "packages" "the package check must report"
 # hand: interactive zsh children must not steal the terminal (SIGTTIN stop).
 if command -v script >/dev/null; then
   "$REPO/install" --no-systemd starship >/dev/null 2>&1 # its doctor starts zsh -i too
-  out=$(timeout 120 script -qec "bash -i -c 'set -m; \"$REPO/doctor\" --no-systemd zsh starship >\"$T_ROOT/pty.out\" 2>&1; echo RC=\$?'" /dev/null 2>&1)
+  job="set -m; \"$REPO/doctor\" --no-systemd zsh starship >\"$T_ROOT/pty.out\" 2>&1; echo RC=\$?"
+  if [[ $_PLATFORM_OS == darwin ]]; then # BSD script: the command after the file
+    out=$(t_timeout 120 script -q /dev/null bash -i -c "$job" 2>&1 </dev/null)
+  else
+    out=$(t_timeout 120 script -qec "bash -i -c '$job'" /dev/null 2>&1)
+  fi
   [[ $out == *RC=0* ]] || {
     head -20 "$T_ROOT/pty.out"
     fail "doctor run as a job from a terminal must finish cleanly (got: ${out//$'\r'/})"

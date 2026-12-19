@@ -11,6 +11,8 @@ source "$(dirname -- "$0")/helpers.sh"
 # the failure lines: install's error, the drift line, or a doctor FAIL.
 # A name starting with "[cmd] " needs cmd installed (the doctor can only check
 # that invariant with it); without it the mutant is reported as skipped.
+# "[linux] " / "[darwin] ": code that runs on that system only — each runs
+# where its code does: Linux in the mutation jobs, macOS on the macOS runner.
 mutants=$(
   cat <<'EOF'
 drop Host * defaults|ssh/config.tmpl|IdentitiesOnly=no|/^Host \*$/,$d
@@ -20,7 +22,7 @@ forges not pinned-only|identity/module.sh|StrictHostKeyChecking=yes, only the pi
 GitLab ED25519 pin missing|ssh/known_hosts.pinned|gitlab.com ED25519 = GitLab's published fingerprint|/^gitlab.com ssh-ed25519/d
 ssh config mode 664|ssh/module.sh|~/.ssh/config is a regular file, 600|s|"$HOME/.ssh/config" 600|"$HOME/.ssh/config" 664|
 global user.email|git/config|no global user.email|s/useConfigOnly = true/email = leak@test.invalid/
-includeIf without slash|identity/module.sh|has no trailing /|s|gitdir:%s/"|gitdir:%s"|
+includeIf without slash|identity/module.sh|has no trailing /|s|"%s:%s/"\]|"%s:%s"]|
 includeIf in file-name order|identity/module.sh|another identity overrides this directory|s|sort -t$'\\t' -k1,1n -k2,2 "$out/includes.tsv"|cat "$out/includes.tsv"|
 default identity inherits a tag|identity/module.sh|core.sshCommand here is this identity's|s|git config -f "$g" core.sshCommand ssh$|: no reset|
 sshCommand without tag|identity/module.sh|must set core.sshCommand|s|core.sshCommand "ssh -P $tag"|core.sshCommand "ssh -o X=$tag"|
@@ -28,9 +30,9 @@ default route without originalhost|identity/module.sh|doctor-new-alias → 'id_e
 credential helper kept|identity/module.sh|does not reset credential.helper|/credential.helper ""$/d
 signer with wrong email|identity/module.sh|allowed_signers: |s|"$email" "$(cut -d' ' -f1,2 "$pub")"|"x@y" "$(cut -d' ' -f1,2 "$pub")"|
 no HTTPS push rewrite|identity/module.sh|HTTPS push → SSH|/pushInsteadOf" "https/d
-zsh: compinit twice|zsh/config/env.zsh|compinit runs 2 times|/^skip_global_compinit=1$/d
+[linux] zsh: compinit twice|zsh/config/env.zsh|compinit runs 2 times|/^skip_global_compinit=1$/d
 zsh: PATH not unique|zsh/config/env.zsh|duplicate PATH entries|s/^typeset -U path PATH$/typeset +U path PATH/
-zsh: ~/.local/bin appended|zsh/config/env.zsh|~/.local/bin does not precede /usr/bin|s|^path=("$HOME/.local/bin" $path)$|path+=("$HOME/.local/bin")|
+zsh: ~/.local/bin appended|zsh/config/env.zsh|~/.local/bin does not precede /usr/bin|s|^  path=("$HOME/.local/bin" $path)$|  path+=("$HOME/.local/bin")|
 zsh: history group-readable|zsh/config/rc.d/20-history.zsh|~/.zsh_history is 644|s/umask 077/umask 022/
 zsh: startup error|zsh/config/rc.d/50-aliases.zsh|startup prints:|$a no-such-command-xyz
 zsh: managed block dropped|lib/fs.sh|does not start with the managed block|s|  cat "$block" >"$tmp"|  : >"$tmp"|
@@ -47,7 +49,14 @@ gh: wrapper ignores the directory|bin/gh-identity|gh in a repo here:|s/--get dot
 gh: no identity outside a repo|bin/gh-identity|gh outside a repo here:|s/^    row=$(lookup)$/    row=/
 gh: wrapper redirects gh auth|bin/gh-identity|gh auth is redirected|s/^    auth | help | version/    help | version/
 [delta] git: add -p filter changes lines|git/delta.gitconfig|git add -p would refuse it|s/diffFilter = delta --color-only/diffFilter = delta/
-healthcheck: service runs a missing program|healthcheck/dotfiles-healthcheck.service.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
+[linux] healthcheck: service runs a missing program|healthcheck/dotfiles-healthcheck.service.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
+[darwin] healthcheck: LaunchAgent runs a missing program|healthcheck/dotfiles-healthcheck.plist.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
+[darwin] healthcheck: LaunchAgent without Homebrew|healthcheck/dotfiles-healthcheck.plist.tmpl|lacks /opt/homebrew/bin|s|:/opt/homebrew/bin:/opt/homebrew/sbin:|:|
+[darwin] ssh: keys not added to the agent|ssh/module.sh|ssh does not use the Keychain|s|^    AddKeysToAgent yes'$|    AddKeysToAgent no'|
+[darwin] healthcheck: LaunchAgent not a property list|healthcheck/dotfiles-healthcheck.plist.tmpl|is not a valid property list|s|</dict>|</dct>|
+[darwin] ssh: passphrases not in the Keychain|ssh/module.sh|ssh does not use the Keychain|s|^    UseKeychain yes$|    UseKeychain no|
+[darwin] identity: case-sensitive includeIf on macOS|identity/module.sh|is case-sensitive on a disk that is not|s|cond=gitdir/i$|cond=gitdir|
+[darwin] tmux: no clipboard on macOS|tmux/tmux.conf|pbcopy present but copy-command is|s|set -s copy-command pbcopy|set -s copy-command cat|
 [systemd-analyze] healthcheck: invalid timer|healthcheck/dotfiles-healthcheck.timer|Failed to parse calendar specification|s/^OnCalendar=.*/OnCalendar=nonsense/
 secrets: helpers not deployed|secrets/module.sh|dotfiles-secrets.sh missing|/link "$DOTFILES\/secrets\/direnv-lib.sh"/d
 [age] secrets: .env values executed|secrets/direnv-lib.sh|use_age_env round trip|s|eval "$parsed"|eval "$out"|
@@ -63,7 +72,13 @@ run_mutant() {
   local name=$1 file=$2 expect=$3 expr=$4 work how out line
   work=$(t_tmpdir)
   cp -a "$REPO"/. "$work"
-  sed -i -e "$expr" "$work/$file"
+  # Append a line: GNU sed's one-line `$a text` is not BSD's.
+  # shellcheck disable=SC2016  # the literal sed command $a
+  if [[ $expr == '$a '* ]]; then
+    printf '%s\n' "${expr#'$a '}" >>"$work/$file"
+  else
+    t_sed_i "$expr" "$work/$file"
+  fi
   if cmp -s "$REPO/$file" "$work/$file"; then
     echo "BROKEN   $name: sed changed nothing in $file — fix the mutant"
     return
@@ -105,7 +120,14 @@ while IFS='|' read -r name file expect expr; do
   [[ -n $name ]] || continue
   idx=$((idx + 1))
   (((idx - 1) % shard_n == shard_k - 1)) || continue
-  if [[ $name =~ ^\[([a-z0-9-]+)\]\  ]] && ! command -v "${BASH_REMATCH[1]}" >/dev/null; then
+  # [linux] / [darwin]: that system's code only; [tool]: needs the tool.
+  if [[ $name =~ ^\[(linux|darwin)\]\  ]]; then
+    if [[ ${BASH_REMATCH[1]} != "$_PLATFORM_OS" ]]; then
+      echo "skipped  $name (${BASH_REMATCH[1]} only)"
+      skipped=$((skipped + 1))
+      continue
+    fi
+  elif [[ $name =~ ^\[([a-z0-9-]+)\]\  ]] && ! command -v "${BASH_REMATCH[1]}" >/dev/null; then
     echo "skipped  $name (${BASH_REMATCH[1]} not installed)"
     skipped=$((skipped + 1))
     continue

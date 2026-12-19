@@ -9,6 +9,15 @@
 # be undone. Restored files usually differ from the repo: ./doctor then reports
 # drift until the next ./install.
 set -euo pipefail
+# bash 5 (macOS ships 3.2: Homebrew's bash must come first on PATH). Written
+# for bash 3.2 itself, so that it is the message, not a parse error, that shows.
+# The body runs under bash 3.2 only: tested on the macOS runner.
+if ((BASH_VERSINFO[0] < 5)); then
+  # darwin-only {
+  echo "${0##*/}: needs bash 5 or later, this is $BASH_VERSION — on macOS: brew install bash, with /opt/homebrew/bin first on PATH" >&2
+  exit 1
+  # darwin-only }
+fi
 # Command substitutions keep errexit: without this, bash turns set -e off
 # inside $( ), and a multi-step function there would carry on after a failure.
 shopt -s inherit_errexit
@@ -40,7 +49,7 @@ while (($#)); do
       }
       for d in "$ROOT"/*/; do
         [[ -d $d ]] || continue
-        printf '%s  (%s files)\n' "$(basename "$d")" "$(find "$d" \( -type f -o -type l \) | wc -l)"
+        printf '%s  (%s files)\n' "$(basename "$d")" "$(($(find "$d" \( -type f -o -type l \) | wc -l)))"
         d=${d%/}
         find "$d" \( -type f -o -type l \) | while IFS= read -r p; do printf '    ~/%s\n' "${p#"$d"/}"; done | sort
       done

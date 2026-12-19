@@ -126,7 +126,8 @@ module_doctor() {
   if [[ $out == 1 ]]; then pass "compinit runs once per startup"; else fail "compinit runs $out times per startup (each costs a full \$fpath scan) — remove extra calls from ~/.zshrc"; fi
   f=${XDG_CACHE_HOME:-$HOME/.cache}/zsh
   if [[ ! -e $f || -w $f ]] && [[ -w ${f%/*} || -w $f ]]; then pass "zsh cache is writable ($(tildify "$f"))"; else fail "$(tildify "$f") is not writable: no completion dump, no cached tool init — sudo chown -R $(id -un): ~/.cache"; fi
-  out=$(_zsh -i -c 'zsh -i -c "print -l -- \$path"' 2>/dev/null)
+  # A login shell too: on macOS /etc/zprofile (path_helper) reorders PATH there.
+  out=$(_zsh -l -i -c 'zsh -i -c "print -l -- \$path"' 2>/dev/null)
   if [[ -z $(sort <<<"$out" | uniq -d) ]]; then pass "PATH has no duplicates (nested shell)"; else fail "duplicate PATH entries: $(sort <<<"$out" | uniq -d | tr '\n' ' ')"; fi
   # Local lines may prepend their own directories; ~/.local/bin must still
   # shadow the system ones.
@@ -154,14 +155,17 @@ module_doctor() {
   sec "zsh: machine"
   if [[ -z ${DOCTOR_SKIP_LOGIN_SHELL:-} ]]; then
     f=$(login_shell)
-    if [[ ${f##*/} == zsh ]]; then pass "login shell is $f"; else warn "login shell is $f — chsh -s /usr/bin/zsh"; fi
+    if [[ ${f##*/} == zsh ]]; then pass "login shell is $f"; else warn "login shell is $f — chsh -s $([[ $_PLATFORM_OS == darwin ]] && echo /bin/zsh || echo /usr/bin/zsh)"; fi
   fi
   if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then
-    for f in zsh:zsh fzf:fzf zoxide:zoxide direnv:direnv eza:eza batcat:bat fdfind:fd-find; do
+    # command:package — the package names of this system (Homebrew: no renames).
+    local -a want=(zsh:zsh fzf:fzf zoxide:zoxide direnv:direnv eza:eza batcat:bat fdfind:fd-find)
+    [[ $_PLATFORM_OS != darwin ]] || want=(fzf:fzf zoxide:zoxide direnv:direnv eza:eza bat:bat fd:fd)
+    for f in "${want[@]}"; do
       command -v "${f%%:*}" >/dev/null || missing+=("${f#*:}")
     done
     for f in zsh-autosuggestions zsh-syntax-highlighting; do
-      [[ -r /usr/share/$f/$f.zsh ]] || missing+=("$f")
+      [[ -r /usr/share/$f/$f.zsh || -r /opt/homebrew/share/$f/$f.zsh ]] || missing+=("$f")
     done
     if ((${#missing[@]} == 0)); then pass "all packages installed"; else warn "missing packages: $(pkg_hint "${missing[@]}")"; fi
   fi

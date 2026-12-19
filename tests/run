@@ -11,6 +11,7 @@ set -uo pipefail
 
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 tmp=${TMPDIR:-/tmp}
+tmp=${tmp%/} # macOS: $TMPDIR ends in /, and a // in $HOME is not the $PWD zsh shows
 SLOW=(mutation)
 jobs=${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)} # POSIX getconf: also on macOS (no nproc)
 fast=0

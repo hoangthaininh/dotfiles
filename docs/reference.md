@@ -206,7 +206,7 @@ it found a problem. Started monthly by dotfiles-healthcheck.timer
   - log: ~/.local/state/dotfiles/healthcheck/<timestamp>.log (last 12 kept),
     last.log → newest, last.status: "<epoch> <exit> <fails> <warns> <mode>",
     last.json: the doctor's JSON report (for fleet tools; ADR 0028)
-  - FAIL or WARN → desktop notification (notify-send), and the journal
+  - FAIL or WARN → desktop notification (notify-send; macOS: osascript), and the journal
   - exit status = the doctor's
 ```
 
@@ -285,7 +285,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 
 | Module | What it manages | Packages (Ubuntu) | Desktop only | Packages (macOS, Homebrew) |
 |---|---|---|---|---|
-| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent | openssh-client |  | none |
+| `ssh` | OpenSSH client: safe defaults, pinned forge host keys, hosts, the agent (gcr; macOS: Keychain) | openssh-client |  | none |
 | `git` | Git: defaults, SSH commit signing, fail-closed identity, delta as the pager | git git-delta |  | git-delta |
 | `identity` | Per-directory identities: email, SSH key route, signing key, allowed signers | git openssh-client gh |  | gh |
 | `zsh` | Zsh: layered config, lazy nvm, fzf/zoxide/direnv/eza/bat, deferred ZLE plugins | zsh zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd-find |  | zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd |
@@ -293,7 +293,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `tmux` | tmux: Ctrl-Space prefix, splits keep the directory, clipboard, F12 nesting, tmux-project | tmux | wl-clipboard | tmux |
 | `secrets` | Secrets: age-encrypted .env files loaded by direnv, never written in plaintext | direnv age |  | direnv age |
 | `agents` | AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged | jq |  | jq |
-| `healthcheck` | Monthly ./doctor --online via a systemd user timer; desktop notification on problems | systemd | libnotify-bin | none |
+| `healthcheck` | Monthly ./doctor --online via a systemd user timer (macOS: launchd); desktop notification on problems | systemd | libnotify-bin | none |
 
 ## Keys
 
@@ -370,7 +370,7 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `make acceptance` | Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it |
 | `make release` | Prepare a release locally (signed commit + tag), then set it up as the README says; a failed candidate is abandoned |
 | `make publish` | Re-run the acceptance test on the release tag, then push it; a failed candidate is abandoned |
-| `make ci-macos` | CI job on macOS (experimental, ADR 0043): the tests that do not install modules (lint runs on Linux, pinned) |
+| `make ci-macos` | CI job on macOS (experimental, ADR 0043): every test (lint runs on Linux, pinned) |
 | `make ci-lint` | CI job: shell + docs lint |
 | `make ci-test` | CI job: every test but mutation, under kcov (tests and coverage in one run) |
 | `make ci-mutation` | CI job: the mutation test |

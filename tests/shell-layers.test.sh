@@ -26,8 +26,9 @@ echo 'order+=linux' >"$L/zsh/rc.d/linux/05-first.zsh"
 echo 'order+=common' >"$L/zsh/rc.d/90-last.zsh"
 echo 'order+=darwin' >"$L/zsh/rc.d/darwin/10-mac.zsh"
 inst zsh >/dev/null || fail "install failed"
-assert_eq "$(zi 'print -r -- $order')" "commonlinux" "common files first, then this system's; other systems' never"
-grep -qF "[[ -r '$L/zsh/rc.d/10-aliases.zsh' ]] && source '$L/zsh/rc.d/10-aliases.zsh'" "$HOME/.config/dotfiles/zsh/rc.zsh" || fail "rc.zsh does not source the profile file in place"
+assert_eq "$(zi 'print -r -- $order')" "common$_PLATFORM_OS" "common files first, then this system's; other systems' never"
+Lp=$(cd "$L" && pwd -P) # the real path the engine writes (/private/var… on macOS)
+grep -qF "[[ -r '$Lp/zsh/rc.d/10-aliases.zsh' ]] && source '$Lp/zsh/rc.d/10-aliases.zsh'" "$HOME/.config/dotfiles/zsh/rc.zsh" || fail "rc.zsh does not source the profile file in place"
 assert_contains "$(cat "$HOME/.config/dotfiles/tmux/layers.conf")" "source-file -q '$L/tmux/10-keys.conf'" "tmux layer listed"
 repo=$HOME/Workspace/personal/r
 mkdir -p "$repo" && git -C "$repo" init -q
@@ -79,9 +80,10 @@ refuse "writable by everyone"
 chmod o-w "$L/zsh/rc.d/10-aliases.zsh"
 other=$(t_tmpdir)/other
 mkdir -p "$other/rc" && echo "alias other='echo other'" >"$other/rc/10-x.zsh"
-ln -s "$other/rc" "$L/zsh/rc.d/linux-tmp" && rm -rf "$L/zsh/rc.d/linux" && mv "$L/zsh/rc.d/linux-tmp" "$L/zsh/rc.d/linux"
+os_dir=$L/zsh/rc.d/$_PLATFORM_OS # this system's directory: the one read
+ln -s "$other/rc" "$os_dir-tmp" && rm -rf "$os_dir" && mv "$os_dir-tmp" "$os_dir"
 refuse "not a link to one"
-rm "$L/zsh/rc.d/linux"
+rm "$os_dir"
 mv "$L/zsh" "$other/zsh" && ln -s "$other/zsh" "$L/zsh"
 refuse "not a link to one"
 rm "$L/zsh" && mv "$other/zsh" "$L/zsh"

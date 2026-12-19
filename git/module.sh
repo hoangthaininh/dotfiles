@@ -110,6 +110,7 @@ module_doctor() {
     # The filter is a shell command, run the way git runs it.
     n_out=$(git -C "$tmp/r" diff --color=always \
       | sh -c "$(GIT_CEILING_DIRECTORIES=$tmp git -C "$tmp/norepo" config --includes --get interactive.diffFilter)" | wc -l)
+    n_in=$((n_in)) n_out=$((n_out)) # BSD wc pads its count
     if [[ $n_in == "$n_out" && $n_in -gt 0 ]]; then
       pass "git add -p filter keeps one line per diff line ($n_in)"
     else

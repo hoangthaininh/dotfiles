@@ -50,7 +50,7 @@ for r in 'Read(~/mine)' 'Read(~/.ssh/id_*)' 'Read(~/.config/age/**)' 'Read(~/.co
 done
 assert_eq "$(jq -r '.permissions.deny | length' "$S")" "$(jq -r '.permissions.deny | unique | length' "$S")" "no duplicate deny rules"
 assert_eq "$(jq -c .attribution "$S")" '{"commit":"","pr":""}' "the profile's attribution setting is merged"
-assert_eq "$(stat -c %a "$S")" 600 "settings.json is 600"
+assert_eq "$(t_mode "$S")" 600 "settings.json is 600"
 for f in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do
   grep -q 'dotfiles: managed block' < <(head -n1 "$f") || fail "$f does not start with the managed block"
   grep -q 'Machine-wide rules for AI agents' "$f" || fail "$f lacks the engine's rules"
@@ -82,7 +82,10 @@ t_home
 rm -rf "$HOME/.claude" "$HOME/.codex"
 # A PATH with every system command except the agents (claude may live in /usr/bin).
 nb=$(t_tmpdir)
-for c in /usr/local/bin/* /usr/bin/* /bin/*; do
+# Homebrew first: bash 5 on macOS. A directory this system does not have
+# leaves the pattern itself: skipped.
+for c in /opt/homebrew/bin/* /usr/local/bin/* /usr/bin/* /bin/*; do
+  [[ -e $c ]] || continue
   n=${c##*/}
   [[ $n == claude || $n == codex || -e $nb/$n ]] || ln -s "$c" "$nb/$n"
 done

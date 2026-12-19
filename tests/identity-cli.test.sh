@@ -10,8 +10,8 @@ source "$(dirname -- "$0")/helpers.sh"
 t_home
 L=$(t_tmpdir)
 cp -a "$REPO/examples/profile/." "$L"
-touch -d '2026-01-01' "$L/identity/personal.conf"
-touch -d '2026-02-01' "$L/identity/globex.conf" # the most recent: its directory teaches the default
+touch -t 202601010000 "$L/identity/personal.conf"
+touch -t 202602010000 "$L/identity/globex.conf" # the most recent: its directory teaches the default
 export PROFILE_PATH=$L
 D=$REPO/bin/dotfiles
 t_install >/dev/null 2>&1 || fail "install failed" # git, ssh, … in place, as on a real machine

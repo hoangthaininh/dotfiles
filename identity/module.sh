@@ -56,7 +56,7 @@ _identity_extras() {
 
 # Reject a registry that would break an invariant — before writing anything.
 _identity_validate() {
-  local id f k tag dir key forge defaults=0 tags=" " dirs=$'\n' extra_key
+  local id f k tag dir key forge defaults=0 tags=" " dirs=$'\n' folded=$'\n' lower extra_key
   for id; do
     f=${IDENTITY_FILE[$id]}
     valid_identity_id "$id" || die "identity '$id': the file name (the id) must be 2–32 characters of a-z 0-9 -, start with a letter, not end with -, and not be a reserved word"
@@ -81,7 +81,12 @@ _identity_validate() {
       safe_path_chars "$dir" || die "identity '$id': dir '$dir' must not contain quotes, backslashes or control characters"
       dir=$(_expand "${dir%/}")
       [[ $dirs != *$'\n'"$dir"$'\n'* ]] || die "identity '$id': dir '$dir' is already claimed by another identity"
-      dirs+="$dir"$'\n'
+      # Differing only in case: ONE directory on a disk that ignores case
+      # (macOS), refused everywhere since a profile is shared (ADR 0045).
+      # Compared expanded, so ~/x and $HOME/X meet.
+      lower=$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$dir")
+      [[ $folded != *$'\n'"$lower"$'\n'* ]] || die "identity '$id': dir '$dir' differs only in case from another identity's: on macOS they are one directory — use one spelling"
+      dirs+="$dir"$'\n' folded+="$lower"$'\n'
     done < <(_reg_all "$f" dir)
     k=$(_reg "$f" passphrase)
     [[ -z $k ]] || valid_passphrase_policy "$k" || die "identity '$id': passphrase must be 'required' or 'optional' (absent means required), not '$k'"
@@ -203,7 +208,9 @@ _identity_generate() {
       printf 'Match host %s tagged %s\n' "$forges_csv" "$tag"
     else
       printf '# Default identity: only for the real forge name and only without any tag.\n'
-      printf 'Match host %s originalhost %s !tagged *\n' "$forges_csv" "$forges_csv"
+      # `?*`, not `*`: OpenSSH before 10 compares a missing tag as "", which
+      # `*` matches — `!tagged *` would then never match there (ADR 0046).
+      printf 'Match host %s originalhost %s !tagged ?*\n' "$forges_csv" "$forges_csv"
     fi
     printf '    User git\n    IdentityFile %s/.ssh/%s\n' "$HOME" "$key"
   } >"$out/$id.ssh.conf"
@@ -211,7 +218,7 @@ _identity_generate() {
   # -- includeIf rows; sorted by depth later so the most specific dir wins --
   while IFS= read -r dir; do
     dir=${dir%/}
-    printf '%s\t%s\t%s\n' "$(tr -cd / <<<"$(_expand "$dir")" | wc -c)" "$dir" "$id" >>"$out/includes.tsv"
+    printf '%s\t%s\t%s\n' "$(($(tr -cd / <<<"$(_expand "$dir")" | wc -c)))" "$dir" "$id" >>"$out/includes.tsv"
   done < <(_reg_all "$f" dir)
 
   printf '%s\n' "${forges[@]}" >>"$out/forges"
@@ -244,13 +251,18 @@ module_install() {
   # Rotated/retired keys (with valid-before=...) keep old signatures verifiable.
   [[ -f $history ]] && cat "$history" >>"$out/allowed_signers"
 
+  # macOS: git sees a directory with the case the disk keeps, whatever was
+  # typed; the condition must match it whatever case the profile wrote.
+  local cond=gitdir
+  [[ $_PLATFORM_OS != darwin ]] || cond=gitdir/i
+
   # includeIf, shallowest first: git applies later includes over earlier ones,
   # so the MOST SPECIFIC directory wins — never the registry file name order.
   {
     generated_header "the profile's identity/*.conf"
     printf '# Ordered by directory depth: a nested directory overrides its parent.\n'
     sort -t$'\t' -k1,1n -k2,2 "$out/includes.tsv" | while IFS=$'\t' read -r depth dir id; do
-      printf '[includeIf "gitdir:%s/"]\n\tpath = ~/.config/git/identity/%s.gitconfig\n' "$dir" "$id"
+      printf '[includeIf "%s:%s/"]\n\tpath = ~/.config/git/identity/%s.gitconfig\n' "$cond" "$dir" "$id"
     done
   } >"$out/identities.gitconfig"
 

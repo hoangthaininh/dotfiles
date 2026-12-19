@@ -150,6 +150,9 @@ jobs:
       - name: Packages (Homebrew)
         run: .github/ci/setup-macos.sh
       - run: gmake ci-macos
+      - name: Facts (case-insensitive disk, ssh; ADR 0045, 0046)
+        if: always()
+        run: bash tests/macos-case.test.sh
 
   ci-ok:
     name: ci-ok

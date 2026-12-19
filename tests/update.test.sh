@@ -9,8 +9,7 @@ source "$(dirname -- "$0")/helpers.sh"
 
 origin=$(t_tmpdir)/origin
 mkdir -p "$origin"
-git -C "$REPO" ls-files -z --cached --others --exclude-standard \
-  | (cd "$REPO" && xargs -0 cp --parents -a -t "$origin")
+t_copy_tree "$origin"
 t_home
 export NO_SYSTEMD=1
 key=$(t_tmpdir)/release

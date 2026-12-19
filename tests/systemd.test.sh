@@ -9,6 +9,29 @@ source "$(dirname -- "$0")/helpers.sh"
 
 t_home
 unset NO_SYSTEMD
+if [[ $_PLATFORM_OS == darwin ]]; then
+  # macOS has no systemd: the healthcheck's LaunchAgent is loaded through
+  # launchctl instead — a fake that logs, the real launchd is never touched.
+  fake=$(t_tmpdir)
+  cat >"$fake/launchctl" <<EOF
+#!/bin/sh
+echo "\$*" >>"$T_ROOT/launchctl"
+case "\$1" in print) [ -e "$T_ROOT/loaded" ] ;; bootstrap) touch "$T_ROOT/loaded" ;; esac
+EOF
+  chmod +x "$fake/launchctl"
+  export PATH="$fake:$PATH"
+  out=$("$REPO/install" --dry-run 2>&1) || fail "dry run failed: $out"
+  assert_contains "$out" "launchd: load dotfiles.healthcheck" "dry run: the LaunchAgent would be loaded"
+  [[ ! -e $T_ROOT/loaded ]] || fail "the dry run loaded the LaunchAgent"
+  "$REPO/install" >/dev/null 2>&1 || fail "install failed"
+  assert_contains "$(cat "$T_ROOT/launchctl")" "bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/dotfiles.healthcheck.plist" "install loads the LaunchAgent"
+  out=$("$REPO/install" --dry-run 2>&1)
+  [[ $out != *"launchd: load"* ]] || fail "a second run would load the LaunchAgent again: $out"
+  out=$("$REPO/doctor" healthcheck 2>&1) || fail "doctor failed: $out"
+  assert_contains "$out" "LaunchAgent loaded" "the doctor sees it loaded"
+  echo "systemd: ok (macOS: launchd)"
+  exit 0
+fi
 S=$(t_tmpdir) # the fake manager's state
 fake=$(t_tmpdir)
 cat >"$fake/systemctl" <<'EOF'

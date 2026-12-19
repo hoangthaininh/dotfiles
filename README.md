@@ -14,6 +14,7 @@ Linux workstation configuration (Ubuntu 26.04), built to be **verifiable**: ever
 ### Before you start
 
 - A fresh Ubuntu 26.04 machine, as your own user (not root), with `sudo`.
+- A Mac (macOS 15 or later, Apple silicon) is **experimental**: every test passes on GitHub's macOS runner, but nobody has set up a real Mac with it yet. To try it, put `DOTFILES_EXPERIMENTAL_MACOS=1` before `bash` in the command below ([what differs on a Mac](docs/adr/0046-macos-modules.md)).
 - Your **profile repository** (private, on GitHub): your identities, and what the engine needs to know about them. No profile yet? Use `--profile new` and the bootstrap makes one with questions, or `--profile example` to try the engine first.
 - For each identity: its **e-mail** (`./install` asks for it when the profile does not hold it) and the **GitHub account** to log in to.
 - Nothing to copy from the old machine: keys are created new, with a passphrase, on every machine. Exception: if you use encrypted `.env.age` files, bring your age identity (`~/.config/age/keys.txt`) from your password manager, or the files cannot be decrypted.

@@ -8,9 +8,21 @@ source "$(dirname -- "$0")/helpers.sh"
 t_home
 t_install >/dev/null 2>&1 || fail "install failed"
 U=$HOME/.config/systemd/user
-assert_eq "$(sed -n 's/^ExecStart=//p' "$U/dotfiles-healthcheck.service")" "$REPO/bin/dotfiles-healthcheck" "service runs this repo's runner"
-[[ $(readlink "$U/dotfiles-healthcheck.timer") == "$REPO/healthcheck/dotfiles-healthcheck.timer" ]] || fail "timer not linked"
-if command -v systemd-analyze >/dev/null; then
+P=$HOME/Library/LaunchAgents/dotfiles.healthcheck.plist
+if [[ $_PLATFORM_OS == darwin ]]; then # a LaunchAgent, no systemd units
+  [[ ! -e $U ]] || fail "systemd units written on macOS"
+  plutil -lint "$P" >/dev/null || fail "the LaunchAgent is not a valid property list: $(plutil -lint "$P")"
+  assert_eq "$(plutil -extract ProgramArguments.0 raw -o - "$P")" "$REPO/bin/dotfiles-healthcheck" "LaunchAgent runs this repo's runner"
+  assert_eq "$(plutil -extract StartCalendarInterval.Day raw -o - "$P")" 1 "monthly, on the 1st"
+  assert_eq "$(plutil -extract EnvironmentVariables.PATH raw -o - "$P")" "$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin" "Homebrew's bash 5 and tools on the LaunchAgent's PATH"
+  out=$("$REPO/doctor" --no-systemd healthcheck 2>&1) || fail "healthcheck doctor failed: $out"
+  assert_contains "$out" "LaunchAgent is a valid property list" "the doctor checks the LaunchAgent"
+else
+  [[ ! -e $P ]] || fail "a LaunchAgent written on Linux"
+  assert_eq "$(sed -n 's/^ExecStart=//p' "$U/dotfiles-healthcheck.service")" "$REPO/bin/dotfiles-healthcheck" "service runs this repo's runner"
+  [[ $(readlink "$U/dotfiles-healthcheck.timer") == "$REPO/healthcheck/dotfiles-healthcheck.timer" ]] || fail "timer not linked"
+fi
+if [[ $_PLATFORM_OS != darwin ]] && command -v systemd-analyze >/dev/null; then
   out=$(systemd-analyze verify "$U/dotfiles-healthcheck.timer" "$U/dotfiles-healthcheck.service" 2>&1) \
     || fail "systemd-analyze verify: $out"
   [[ $out != *dotfiles-healthcheck* ]] || fail "systemd-analyze verify: $out"
@@ -37,7 +49,8 @@ cat >"$bin/notify-send" <<'FAKE'
 #!/bin/sh
 printf '%s\n' "$*" >>"$FAKE_NOTES"
 FAKE
-chmod +x "$bin/notify-send"
+cp "$bin/notify-send" "$bin/osascript" # macOS: the notification goes through osascript
+chmod +x "$bin/notify-send" "$bin/osascript"
 export PATH="$bin:$PATH" FAKE_CALLS=$T_ROOT/calls FAKE_NOTES=$T_ROOT/notes \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent HEALTHCHECK_PROBE=127.0.0.1/1 HEALTHCHECK_NET_WAIT=0
 S=$HOME/.local/state/dotfiles/healthcheck
@@ -52,12 +65,13 @@ grep -q 'Result: 0 FAIL' "$S/last.log" || fail "the human report is not in the l
 grep -q 'online checks skipped' "$S/last.log" || fail "offline fallback not logged"
 
 FAKE_OUT='Result: 0 FAIL, 2 WARN\nResult: 0 FAIL, 1 WARN\n' FAKE_RC=0 hc || fail "a warning run must exit 0"
-assert_contains "$(cat "$FAKE_NOTES")" "--urgency=normal" "warnings notify at normal urgency"
+[[ $_PLATFORM_OS == darwin ]] || assert_contains "$(cat "$FAKE_NOTES")" "--urgency=normal" "warnings notify at normal urgency"
 assert_contains "$(cat "$FAKE_NOTES")" "0 FAIL, 3 WARN" "warnings are totalled over every doctor"
 rm -f "$FAKE_NOTES"
 
 FAKE_OUT='Result: 1 FAIL, 0 WARN\nResult: 0 FAIL, 0 WARN\n' FAKE_RC=1 hc && fail "a failing doctor must fail the run"
-assert_contains "$(cat "$FAKE_NOTES")" "--urgency=critical" "failures notify at critical urgency"
+[[ $_PLATFORM_OS == darwin ]] || assert_contains "$(cat "$FAKE_NOTES")" "--urgency=critical" "failures notify at critical urgency"
+assert_contains "$(cat "$FAKE_NOTES")" "1 FAIL, 0 WARN" "failures notify"
 assert_eq "$(cut -d' ' -f2-4 "$S/last.status")" "1 1 0" "failure status"
 rm -f "$FAKE_NOTES"
 
@@ -86,7 +100,7 @@ fi
 # Rotation: at most 12 logs, newest kept.
 for i in $(seq -w 1 15); do : >"$S/20200101-0000$i.log"; done
 FAKE_OUT='Result: 0 FAIL, 0 WARN\n' FAKE_RC=0 hc
-assert_eq "$(find "$S" -name '*-*.log' | wc -l)" "12" "logs are rotated to 12"
+assert_eq "$(($(find "$S" -name '*-*.log' | wc -l)))" "12" "logs are rotated to 12"
 [[ -e $S/$(readlink "$S/last.log") ]] || fail "rotation deleted the newest log"
 
 # --- module doctor reads the last result ----------------------------------------------

@@ -1,7 +1,7 @@
 # Aliases. Standard commands keep their standard behaviour (ls, cat, cd):
 # pasted commands and muscle memory from other machines must still work.
 alias grep='grep --color=auto'
-alias ls='ls --color=auto'
+if [[ $OSTYPE == darwin* ]]; then alias ls='ls -G'; else alias ls='ls --color=auto'; fi # BSD ls on macOS
 
 if (($+commands[eza])); then
   alias ll='eza -lah --group-directories-first --git --icons=auto --time-style=long-iso'

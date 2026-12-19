@@ -39,6 +39,8 @@ journalctl --user -u dotfiles-healthcheck -n 20            # last runs, one line
 
 To act on a notification, run `./doctor` in the repo and follow its messages.
 
+On macOS (experimental, ADR 0046) a LaunchAgent replaces the timer: `~/Library/LaunchAgents/dotfiles.healthcheck.plist`, the 1st of every month at 10:00 (a time missed while the Mac slept runs at wake), with Homebrew on its `PATH`. Run it now: `launchctl kickstart gui/$(id -u)/dotfiles.healthcheck`; its state: `launchctl print gui/$(id -u)/dotfiles.healthcheck`. Notifications go through `osascript`.
+
 Turn it off on one machine: `systemctl --user disable --now dotfiles-healthcheck.timer`. Note that `./install` enables it again and `./doctor` reports it; run `./install` with explicit modules on such a machine.
 
 ## Machine-readable report (fleets)

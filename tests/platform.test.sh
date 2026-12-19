@@ -92,20 +92,21 @@ fake=$(t_tmpdir)
 for os in Darwin FreeBSD; do
   printf '#!/bin/sh\necho %s\n' "$os" >"$fake/uname"
   chmod +x "$fake/uname"
-  out=$(PATH="$fake:$PATH" "$REPO/install" 2>&1) && fail "install ran on $os"
+  out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS='' "$REPO/install" 2>&1) && fail "install ran on $os"
   case $os in
     Darwin) assert_contains "$out" "macOS support is experimental" "macOS: refused unless the experiment is asked for" ;;
     *) assert_contains "$out" "unsupported system: FreeBSD" "another system: refused" ;;
   esac
   [[ ! -e $HOME/.ssh/config ]] || fail "install changed something on $os"
-  out=$(PATH="$fake:$PATH" "$REPO/doctor" 2>&1) && fail "doctor ran on $os"
+  out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS='' "$REPO/doctor" 2>&1) && fail "doctor ran on $os"
 done
 # The experiment is opt-in: on macOS, DOTFILES_EXPERIMENTAL_MACOS=1 lets it run.
 printf '#!/bin/sh\necho Darwin\n' >"$fake/uname"
 out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require read && echo allowed' _ "$REPO" 2>&1)
 assert_eq "$out" allowed "macOS with DOTFILES_EXPERIMENTAL_MACOS=1: reading"
-# Until the modules are ported, the experiment only reads: a write is refused.
-out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require write && echo wrote' _ "$REPO" 2>&1) || true
-assert_contains "$out" "the experiment only reads for now" "macOS experiment: writing is refused"
-[[ $out != *wrote* ]] || fail "macOS experiment: a write was allowed"
+# The modules are ported (ADR 0046): with the opt-in, writing too; without it, nothing.
+out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS=1 bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require write && echo wrote' _ "$REPO" 2>&1)
+assert_eq "$out" wrote "macOS with DOTFILES_EXPERIMENTAL_MACOS=1: writing"
+out=$(PATH="$fake:$PATH" DOTFILES_EXPERIMENTAL_MACOS='' bash -c 'source "$1/lib/log.sh"; source "$1/lib/platform.sh"; platform_require write && echo wrote' _ "$REPO" 2>&1) || true
+assert_contains "$out" "macOS support is experimental" "macOS without the opt-in: writing refused"
 echo "platform: ok"

@@ -44,7 +44,7 @@ step plain-file $'print -r -- P$(grep -c \'bet[a]-\' ~/.zsh_history)-$((0))\r' '
 step tp-alias $'tp --help | grep -q \'^tmux-project\' && print -r -- T$((6*7))\r' 'T42' # T42 only from tp's own help
 zpty -d z
 ZSH
-out=$(timeout 60 zsh -f "$drv" 2>"$T_ROOT/steps") || fail "interactive shell stopped at $(tail -n1 "$T_ROOT/steps"); passed: $(grep -c '^ok' <<<"$out")"
+out=$(t_timeout 60 zsh -f "$drv" 2>"$T_ROOT/steps") || fail "interactive shell stopped at $(tail -n1 "$T_ROOT/steps"); passed: $(grep -c '^ok' <<<"$out")"
 for s in ready hist1 hist2 up-prefix up-app-mode ctrl-backspace complete complete-identity secret secret-recall secret-file plain-file tp-alias; do
   grep -qx "ok $s" <<<"$out" || fail "interactive step '$s' did not pass"
 done

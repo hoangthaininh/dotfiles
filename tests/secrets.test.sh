@@ -10,7 +10,7 @@ t_home
 t_install >/dev/null 2>&1 || fail "install failed"
 [[ -L $HOME/.config/direnv/lib/dotfiles-secrets.sh ]] || fail "direnv helpers not linked"
 [[ -L $HOME/.local/bin/age-env ]] || fail "age-env not on PATH"
-assert_eq "$(stat -c %a "$HOME/.config/age")" 700 "age directory mode"
+assert_eq "$(t_mode "$HOME/.config/age")" 700 "age directory mode"
 # The global ignore keeps plaintext .env out of commits, but not the encrypted files.
 g=$(t_tmpdir)
 git init -q "$g" && touch "$g/.env" "$g/.env.local" "$g/.env.age" "$g/.env.sops"
@@ -32,7 +32,7 @@ export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(t_tmpdir)
 chmod 700 "$XDG_RUNTIME_DIR"
 "$HOME/.local/bin/age-env" init >/dev/null
-assert_eq "$(stat -c %a "$HOME/.config/age/keys.txt")" 600 "identity mode"
+assert_eq "$(t_mode "$HOME/.config/age/keys.txt")" 600 "identity mode"
 p=$HOME/proj
 mkdir -p "$p"
 printf '#!/bin/sh\nprintf "API_TOKEN=s3cr3t\\nQUOTED=\\"a b\\"\\n" >"$1"\n' >"$T_ROOT/editor"

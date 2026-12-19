@@ -124,7 +124,7 @@ main() {
   done
   if [[ $(uname -s) == Darwin ]]; then
     _macos_gate "$dry" # also when this runs under bash 5 from the start
-    info "macOS: experimental; the engine reads only for now (ADR 0043), so the install step is a dry run"
+    info "macOS: experimental (ADR 0043) — no person has run it on a real Mac yet"
   elif [[ -r /etc/os-release ]]; then
     # shellcheck source=/dev/null
     . /etc/os-release
@@ -314,15 +314,7 @@ SIGNERS
   install_step() {
     if ((yes)); then "$dir/install" </dev/null; else "$dir/install" </dev/tty; fi
   }
-  if [[ $(uname -s) == Darwin ]]; then
-    # The macOS experiment only reads until its modules are ported (ADR 0043):
-    # a preview, outside step(), so that no marker says the install was done.
-    say "Install (./install --dry-run: macOS reads only for now)"
-    ((dry)) || "$dir/install" --dry-run </dev/null
-    manual+=("macOS: ./install for real once the modules are ported (docs/adr/0043-macos.md)")
-  else
-    step install "Install (./install)" install_step
-  fi
+  step install "Install (./install)" install_step
 
   # --- 5. register keys, login shell ---------------------------------------------------
   register_step() {

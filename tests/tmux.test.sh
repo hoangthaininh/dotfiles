@@ -9,7 +9,7 @@ command -v tmux >/dev/null || fail "tmux is not installed"
 
 t_home
 "$REPO/install" --no-systemd tmux >/dev/null 2>&1 || fail "install tmux failed"
-S=$T_ROOT/probe.tmux
+S=$(_t_sockdir)/probe.tmux # a short path: macOS (helpers.sh)
 tm() { tmux -S "$S" "$@" </dev/null; }
 tm -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300'
 
@@ -58,7 +58,7 @@ grep -qx 'set -g history-limit 1234' "$HOME/.config/tmux/local.conf" || fail "in
 echo 'set -g no-such-option 1' >>"$HOME/.config/tmux/local.conf"
 out=$("$REPO/doctor" --no-systemd tmux 2>&1) && fail "doctor accepted a broken local.conf"
 assert_contains "$out" "no-such-option" "doctor must name the bad option"
-sed -i '/no-such-option/d' "$HOME/.config/tmux/local.conf"
+t_sed_i '/no-such-option/d' "$HOME/.config/tmux/local.conf"
 
 # --- ~/.tmux.conf shadows the managed config ------------------------------------------
 touch "$HOME/.tmux.conf"

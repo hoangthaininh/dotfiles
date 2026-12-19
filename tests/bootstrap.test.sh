@@ -23,8 +23,7 @@ assert_eq "$("$B" --help)" "$(awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shell
 # The tree is copied BEFORE t_home: t_home ignores the system git config,
 # where CI containers trust the checkout (safe.directory).
 src=$(t_tmpdir)
-git -C "$REPO" ls-files -z --cached --others --exclude-standard \
-  | (cd "$REPO" && xargs -0 cp --parents -a -t "$src")
+t_copy_tree "$src"
 [[ -x $src/bootstrap && -x $src/install ]] || fail "the engine copy is incomplete"
 t_home
 export NO_SYSTEMD=1 # never the real user's systemd
@@ -53,7 +52,7 @@ assert_eq "$(git -C "$dir" describe --tags)" v9.9.9 "the engine is at the releas
 assert_eq "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" main "on main, so updates can fast-forward"
 grep -qx 'PROFILE_PATH=examples/profile' "$DOTFILES_LOCAL_ENV" || fail "the example profile was not selected"
 [[ -L $HOME/.config/zsh && -f $HOME/.ssh/config && -L $HOME/.local/bin/dotfiles ]] || fail "install did not run"
-if [[ $(getent passwd "$(id -un)" | cut -d: -f7) != */zsh ]]; then
+if [[ $(login_shell) != */zsh ]]; then
   assert_contains "$out" "left for you: make zsh your login shell" "the login shell is left to the person under --yes"
 else
   [[ $out != *"make zsh your login shell"* ]] || fail "asked to change a login shell that is zsh already"
@@ -85,7 +84,7 @@ assert_contains "$out" "engine: v9.9.9 (signature verified)" "piped: the embedde
 t_home
 export NO_SYSTEMD=1
 rm -f "$HOME"/.ssh/id_ed25519_globex*
-sed -i '/^EMAIL_GLOBEX=/d' "$DOTFILES_LOCAL_ENV"
+t_sed_i '/^EMAIL_GLOBEX=/d' "$DOTFILES_LOCAL_ENV"
 out=$("$B" --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1) && fail "install ran without EMAIL_GLOBEX"
 assert_contains "$out" "EMAIL_GLOBEX is not set" "a missing e-mail stops the install step, named"
 echo "EMAIL_GLOBEX=work@test.invalid" >>"$DOTFILES_LOCAL_ENV"
@@ -100,7 +99,7 @@ dir=$HOME/engine
 
 # --- a machine installed from another engine: refused, nothing created -------------------
 out=$("$B" --yes --no-sudo --profile example --dir "$HOME/second" 2>&1) && fail "a second engine was set up over the first"
-assert_contains "$out" "already installed on this machine, from $dir" "the existing engine is named"
+assert_contains "$out" "already installed on this machine, from $(cd "$dir" && pwd -P)" "the existing engine is named (its real path: /private/var on macOS)"
 assert_contains "$out" "cd $dir && git pull --ff-only && ./install" "the update command is given"
 [[ ! -e $HOME/second ]] || fail "the second engine was created anyway"
 "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/second" >/dev/null 2>&1 && fail "--dry-run hid the refusal"
@@ -162,32 +161,36 @@ mkdir -p "$HOME/Workspace/clients/globex/r" && git -C "$HOME/Workspace/clients/g
 assert_eq "$(git -C "$HOME/Workspace/clients/globex/r" config user.email)" "work@test.invalid" "the cloned profile is the one installed"
 
 # --- packages: through sudo + apt-get (fakes); a headless machine skips desktop ones ---
-fk=$(t_tmpdir)
-cat >"$fk/sudo" <<'EOF'
+# Linux: apt and the display manager (macOS: Homebrew, tests/bootstrap-start and
+# bootstrap-macos; a Mac is always a desktop).
+if [[ $_PLATFORM_OS == linux ]]; then
+  fk=$(t_tmpdir)
+  cat >"$fk/sudo" <<'EOF'
 #!/bin/sh
 # fake sudo: runs the command as the same user
 "$@"
 EOF
-cat >"$fk/apt-get" <<'EOF'
+  cat >"$fk/apt-get" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$FAKE_APT_LOG"
 EOF
-chmod +x "$fk/sudo" "$fk/apt-get"
-for m in headless desktop; do
-  t_home
-  export NO_SYSTEMD=1 FAKE_APT_LOG=$T_ROOT/apt-$m.log
-  out=$(PATH="$fk:$PATH" "$B" --yes --"$m" --profile example --dir "$HOME/engine" 2>&1) || fail "bootstrap --$m failed: $out"
-  assert_contains "$out" "machine: $m (--$m)" "--$m is shown"
-  grep -q -- "install -y -qq git gh" "$FAKE_APT_LOG" || fail "--$m: the base packages were not installed"
-  grep -q -- " tmux " "$FAKE_APT_LOG" || fail "--$m: the modules' packages were not installed"
-done
-grep -q wl-clipboard "$T_ROOT/apt-headless.log" && fail "a headless machine got desktop-only packages"
-grep -q wl-clipboard "$T_ROOT/apt-desktop.log" || fail "a desktop did not get its clipboard package"
-# Detection, without a flag: no display manager and no graphical session is headless.
-out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
-assert_contains "$out" "machine: headless (detected" "headless detected"
-out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
-assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
+  chmod +x "$fk/sudo" "$fk/apt-get"
+  for m in headless desktop; do
+    t_home
+    export NO_SYSTEMD=1 FAKE_APT_LOG=$T_ROOT/apt-$m.log
+    out=$(PATH="$fk:$PATH" "$B" --yes --"$m" --profile example --dir "$HOME/engine" 2>&1) || fail "bootstrap --$m failed: $out"
+    assert_contains "$out" "machine: $m (--$m)" "--$m is shown"
+    grep -q -- "install -y -qq git gh" "$FAKE_APT_LOG" || fail "--$m: the base packages were not installed"
+    grep -q -- " tmux " "$FAKE_APT_LOG" || fail "--$m: the modules' packages were not installed"
+  done
+  grep -q wl-clipboard "$T_ROOT/apt-headless.log" && fail "a headless machine got desktop-only packages"
+  grep -q wl-clipboard "$T_ROOT/apt-desktop.log" || fail "a desktop did not get its clipboard package"
+  # Detection, without a flag: no display manager and no graphical session is headless.
+  out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/nonexistent "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
+  assert_contains "$out" "machine: headless (detected" "headless detected"
+  out=$(env -u DISPLAY -u WAYLAND_DISPLAY BOOTSTRAP_DISPLAY_MANAGER=/dev/null "$B" --dry-run --yes --no-sudo --profile example --dir "$HOME/engine" 2>&1)
+  assert_contains "$out" "machine: desktop (detected" "a display manager makes a desktop"
+fi
 
 # --- a new profile starts neutral: schema 1, no shell code until chosen (ADR 0040) ------
 t_home

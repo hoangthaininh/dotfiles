@@ -47,7 +47,7 @@ refuse() { # refuse <expected message> <setup command...>
   out=$(REPO=$r t_install 2>&1) && fail "install accepted: $msg"
   assert_contains "$out" "$msg" "refusal message"
 }
-refuse "has no pinned host key" sed -i 's/git.acme.test/git.unpinned.test/' examples/profile/identity/acme.conf
+refuse "has no pinned host key" t_sed_i 's/git.acme.test/git.unpinned.test/' examples/profile/identity/acme.conf
 refuse "is managed by the registry" git config -f examples/profile/identity/acme.conf user.email x@test.invalid
 refuse "is managed by the registry" git config -f examples/profile/identity/acme.conf core.sshCommand "ssh -P globex"
 # shellcheck disable=SC2088  # a literal "~/" path, as written in the registry
@@ -93,11 +93,26 @@ out=$("$r/bin/git-ssh-doctor" 2>&1) && fail "an unencrypted key passed although 
 assert_contains "$out" "id_ed25519_plain has NO passphrase" "absent passphrase means required"
 
 # The e-mail can live in the (private) profile; local.env still wins.
-sed -i '/^EMAIL_OSS=/d' "$DOTFILES_LOCAL_ENV"
+t_sed_i '/^EMAIL_OSS=/d' "$DOTFILES_LOCAL_ENV"
 git config -f "$r/examples/profile/identity/oss.conf" identity.email from-profile@test.invalid
 REPO=$r t_install >/dev/null 2>&1 || fail "install failed with the e-mail in the profile"
 assert_eq "$(git config -f "$HOME/.config/git/identity/oss.gitconfig" user.email)" from-profile@test.invalid "e-mail from the profile"
 echo "EMAIL_OSS=from-local@test.invalid" >>"$DOTFILES_LOCAL_ENV"
 REPO=$r t_install >/dev/null 2>&1 || fail "install failed with both e-mails"
 assert_eq "$(git config -f "$HOME/.config/git/identity/oss.gitconfig" user.email)" from-local@test.invalid "local.env wins over the profile"
+# Two identity directories that differ only in case are one on macOS (ADR 0045):
+# refused on every system, as a profile is shared between machines.
+r=$(t_tmpdir)/case
+cp -a "$REPO/." "$r"
+# personal.conf has ~/Workspace/personal; this one spells it ~/Workspace/Personal.
+printf '[identity]\n\tdir = ~/Workspace/Personal\n\tname = p2\n\tkey = id_ed25519_p2\n\ttag = p2\n\tforge = github.com\n\tpassphrase = optional\n' >"$r/examples/profile/identity/p2.conf"
+echo "EMAIL_P2=p2@test.invalid" >>"$DOTFILES_LOCAL_ENV"
+grep -q '^	dir = ~/Workspace/personal$' "$r/examples/profile/identity/personal.conf" || fail "test setup: personal's directory changed"
+out=$(REPO=$r t_install 2>&1) && fail "directories differing only in case were accepted"
+assert_contains "$out" "differs only in case" "case-only duplicates are refused"
+# Written another way (absolute, not ~/): still the same directory.
+t_sed_i "s|^	dir = ~/Workspace/Personal\$|	dir = $HOME/Workspace/Personal|" "$r/examples/profile/identity/p2.conf"
+grep -q "dir = $HOME/Workspace/Personal" "$r/examples/profile/identity/p2.conf" || fail "test setup: p2's directory not rewritten"
+out=$(REPO=$r t_install 2>&1) && fail "an absolute spelling differing only in case was accepted"
+assert_contains "$out" "differs only in case" "case-only duplicates are refused, ~/ or absolute"
 echo "multi-account: ok"

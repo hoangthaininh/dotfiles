@@ -60,7 +60,7 @@ case ${1:-} in
     [[ -s $rcpt ]] || die "no recipients"
     age --encrypt --armor -R "$rcpt" -o "$f.tmp" "$plain"
     mv -f -- "$f.tmp" "$f"
-    echo "age-env: wrote $f for $(wc -l <"$rcpt") recipient(s) — then: direnv reload"
+    echo "age-env: wrote $f for $(($(wc -l <"$rcpt"))) recipient(s) — then: direnv reload"
     ;;
   -h | --help | "")
     awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$0"

@@ -46,6 +46,8 @@
 | [0042](0042-portability-seams-corrections.md) | Portability seams: what the first audit missed | Accepted |
 | [0043](0043-macos.md) | macOS: experimental until a person has used it | Accepted |
 | [0044](0044-release-numbers-never-reused.md) | A release number is never reused | Accepted |
+| [0045](0045-case-insensitive-identity-directories.md) | Identity directories on a disk that ignores case | Accepted |
+| [0046](0046-macos-modules.md) | macOS: the modules, ported | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

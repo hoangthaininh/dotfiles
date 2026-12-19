@@ -18,6 +18,7 @@ j=$T_ROOT/report.json
   fail "doctor --json failed on a clean install"
 }
 assert_eq "$(q "$j" '[.schema, .ok, .exit, .summary.fail, .summary.drift]')" '[1,true,0,0,0]' "clean report"
+assert_eq "$(q "$j" '.time | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$")')" true "the time is RFC 3339 (docs/healthcheck.md)"
 assert_eq "$(q "$j" '.version | test("^(v[0-9]+[.][0-9]+[.][0-9]+.*|unknown)$")')" true "the report names the engine version"
 assert_eq "$(q "$j" '[.checks[].module] | unique == (["git","identity","zsh","starship","tmux","secrets","agents","healthcheck"] | sort)')" true "every module doctor reports"
 assert_eq "$(q "$j" 'all(.checks[]; (.status | IN("pass","fail","warn","info")) and .section != "" and (.message | contains("\u001b") | not))')" true "checks are well-formed, without colour codes"

@@ -100,8 +100,8 @@ publish: ## Re-run the acceptance test on the release tag, then push it; a faile
 # --- CI ----------------------------------------------------------------------------------
 # Each CI job runs one of these targets (.github/workflows/ci.yml); make ci-local
 # runs them all in the same ubuntu:26.04 container. One definition, two places.
-ci-macos: ## CI job on macOS (experimental, ADR 0043): the tests that do not install modules (lint runs on Linux, pinned)
-	@tests/run validate portability platform reference docs privacy lib release bootstrap-macos
+ci-macos: ## CI job on macOS (experimental, ADR 0043): every test (lint runs on Linux, pinned)
+	@DOTFILES_EXPERIMENTAL_MACOS=1 tests/run
 
 ci-lint: ## CI job: shell + docs lint
 	@$(MAKE) -s lint && CI=true $(MAKE) -s lint-docs

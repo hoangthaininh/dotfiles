@@ -9,10 +9,12 @@ ZSH_AUTOSUGGEST_MANUAL_REBIND=1  # loaded last: no need to re-wrap widgets at ev
 
 _dotfiles_load_plugins() {
   add-zsh-hook -d precmd _dotfiles_load_plugins
-  local p
-  for p in /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
-    /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
-    [[ -r $p ]] && source "$p"
+  local p d
+  # The distribution's packages, or Homebrew's (macOS); the first found.
+  for p in zsh-autosuggestions zsh-syntax-highlighting; do
+    for d in /usr/share /opt/homebrew/share; do
+      [[ -r $d/$p/$p.zsh ]] && { source "$d/$p/$p.zsh"; break; }
+    done
   done
   (($+functions[_zsh_autosuggest_start])) && _zsh_autosuggest_start
   return 0

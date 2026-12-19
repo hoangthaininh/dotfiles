@@ -5,6 +5,8 @@
 # them to the first prompt). So: engine, then profile, then this machine.
 
 autoload -Uz add-zsh-hook
+# After /etc/zprofile: macOS's path_helper reorders PATH in login shells.
+(($+functions[_dotfiles_path])) && _dotfiles_path
 
 () {
   local f

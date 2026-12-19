@@ -8,7 +8,7 @@
 #   - log: ~/.local/state/dotfiles/healthcheck/<timestamp>.log (last 12 kept),
 #     last.log → newest, last.status: "<epoch> <exit> <fails> <warns> <mode>",
 #     last.json: the doctor's JSON report (for fleet tools; ADR 0028)
-#   - FAIL or WARN → desktop notification (notify-send), and the journal
+#   - FAIL or WARN → desktop notification (notify-send; macOS: osascript), and the journal
 #   - exit status = the doctor's
 set -uo pipefail
 
@@ -60,7 +60,7 @@ args=(--json)
 [[ $mode == online ]] && args+=(--online)
 log=$STATE/$(date +%Y%m%d-%H%M%S).log
 {
-  echo "dotfiles healthcheck — $(date -Is) — $mode"
+  echo "dotfiles healthcheck — $(date '+%Y-%m-%dT%H:%M:%S%z') — $mode"
   [[ $mode == online ]] || echo "network unreachable after ${waited}s: online checks skipped"
   # The JSON report is the doctor's stdout; its human report goes to the log.
   "$DOTFILES/doctor" "${args[@]}" </dev/null >"$STATE/last.json.tmp"
@@ -82,7 +82,13 @@ echo "$summary — $log"
 if ((fails > 0 || warns > 0)); then
   urgency=normal
   ((fails > 0)) && urgency=critical
-  if command -v notify-send >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+  if [[ $(uname -s) == Darwin ]]; then # darwin-only {
+    # An AppleScript string: backslashes and quotes escaped.
+    body="Fix: cd ${DOTFILES/#"$HOME"/\~} && ./doctor"
+    body=${body//\\/\\\\} body=${body//\"/\\\"}
+    osascript -e "display notification \"$body\" with title \"$summary\"" >/dev/null 2>&1 || true
+    # darwin-only }
+  elif command -v notify-send >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
     notify-send --app-name=dotfiles --urgency="$urgency" --icon=dialog-warning \
       "$summary" "Details: ${log/#"$HOME"/\~}
 Fix: cd ${DOTFILES/#"$HOME"/\~} && ./doctor" || true

@@ -15,6 +15,15 @@
 #                     graphical session (a server, a container; ADR 0038)
 #   -h, --help        show this help
 set -euo pipefail
+# bash 5 (macOS ships 3.2: Homebrew's bash must come first on PATH). Written
+# for bash 3.2 itself, so that it is the message, not a parse error, that shows.
+# The body runs under bash 3.2 only: tested on the macOS runner.
+if ((BASH_VERSINFO[0] < 5)); then
+  # darwin-only {
+  echo "${0##*/}: needs bash 5 or later, this is $BASH_VERSION — on macOS: brew install bash, with /opt/homebrew/bin first on PATH" >&2
+  exit 1
+  # darwin-only }
+fi
 # Command substitutions keep errexit: without this, bash turns set -e off
 # inside $( ), and a multi-step function there would carry on after a failure.
 shopt -s inherit_errexit
@@ -158,7 +167,7 @@ done
 # doctor --json collects the drift items (ADR 0028).
 [[ -z ${DOCTOR_DRIFT:-} ]] || grep '^changed' "$DOTFILES_RUN_LOG" >>"$DOCTOR_DRIFT" || true
 changed=$(grep -c '^changed' "$DOTFILES_RUN_LOG" || true)
-total=$(wc -l <"$DOTFILES_RUN_LOG")
+total=$(($(wc -l <"$DOTFILES_RUN_LOG")))
 case $DOTFILES_MODE in
   apply)
     log_step "done: $changed changed, $((total - changed)) up to date"

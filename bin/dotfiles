@@ -35,6 +35,15 @@
 # has a step whose failure set -e should catch.
 # shellcheck disable=SC2310
 set -euo pipefail
+# bash 5 (macOS ships 3.2: Homebrew's bash must come first on PATH). Written
+# for bash 3.2 itself, so that it is the message, not a parse error, that shows.
+# The body runs under bash 3.2 only: tested on the macOS runner.
+if ((BASH_VERSINFO[0] < 5)); then
+  # darwin-only {
+  echo "${0##*/}: needs bash 5 or later, this is $BASH_VERSION — on macOS: brew install bash, with /opt/homebrew/bin first on PATH" >&2
+  exit 1
+  # darwin-only }
+fi
 shopt -s inherit_errexit
 
 DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)
@@ -86,8 +95,10 @@ real_gh() {
 # slug <text> — a candidate id: ASCII, lowercase, words joined by "-".
 slug() {
   local s
-  # Transliteration needs a UTF-8 locale: in C (containers, CI) "ô" becomes "?".
-  s=$(printf '%s' "$1" | LC_ALL=C.UTF-8 iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null || printf '%s' "$1")
+  # Accents dropped (decompose, remove the marks; đ is a letter of its own):
+  # the same in any locale and on GNU or BSD — iconv's //TRANSLIT is neither
+  # (C: "ô" → "?"; macOS: "ô" → "^o").
+  s=$(perl -CSA -MUnicode::Normalize -e '$_ = NFD($ARGV[0]); s/\p{Mn}//g; tr/\x{111}\x{110}/dD/; s/\x{df}/ss/g; s/[^\x00-\x7f]//g; print' -- "$1" 2>/dev/null) || s=$1
   s=$(tr '[:upper:]' '[:lower:]' <<<"$s" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/^[0-9-]+//' | cut -c1-32 | sed -E 's/-+$//')
   printf '%s' "$s"
 }
@@ -293,6 +304,7 @@ identity_add() {
   local repos
   # (a directory that does not exist yet has no repositories: not an error)
   repos=$({ find "$(expand "$dir")" -maxdepth 3 -name .git -type d 2>/dev/null || true; } | wc -l)
+  repos=$((repos)) # BSD wc pads its count
   ((repos == 0)) || echo "  ${C_YLW}note:${C_OFF} git repositories already under $(tildify "$(expand "$dir")"): $repos — they will commit as this identity" >&2
   if ((dry)); then
     rm -f "$tmp"

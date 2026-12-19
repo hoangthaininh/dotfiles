@@ -16,6 +16,15 @@
 # Each section is one check_* function, run in order by main (last line);
 # what one section learns for the next is in the globals declared below.
 set -uo pipefail
+# bash 5 (macOS ships 3.2: Homebrew's bash must come first on PATH). Written
+# for bash 3.2 itself, so that it is the message, not a parse error, that shows.
+# The body runs under bash 3.2 only: tested on the macOS runner.
+if ((BASH_VERSINFO[0] < 5)); then
+  # darwin-only {
+  echo "${0##*/}: needs bash 5 or later, this is $BASH_VERSION — on macOS: brew install bash, with /opt/homebrew/bin first on PATH" >&2
+  exit 1
+  # darwin-only }
+fi
 
 DOTFILES=${DOTFILES:-$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)}
 PIN_GITHUB=SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
@@ -129,7 +138,7 @@ setup() {
 
 # ═══ Environment ══════════════════════════════════════════════════════════
 check_environment() {
-  local gv gcr_sock
+  local gv gcr_sock kc
   sec "Environment"
   printf 'Match tagged x\n' >"$TMP/tag.conf"
   ok "OpenSSH supports Tag / Match tagged ($(ssh -V 2>&1 | cut -d, -f1))" ssh -F "$TMP/tag.conf" -G localhost
@@ -138,6 +147,26 @@ check_environment() {
   ok "git >= 2.36 ($gv)" vge "$gv" 2.36
 
   # Ubuntu enables several agents that race to set SSH_AUTH_SOCK (ADR 0008).
+  if [[ $_PLATFORM_OS == darwin ]]; then # darwin-only { launchd's agent; the Keychain (ADR 0043)
+    # The config, whatever agent runs: passphrases kept in the Keychain.
+    # AddKeysToAgent as ssh resolves it; UseKeychain is Apple's own and
+    # `ssh -G` may not list it: then the file that sets it is read.
+    kc=$(sshopt usekeychain doctor-random-host)
+    # The file is evidence only for Apple's ssh: another one (Homebrew's)
+    # ignores the option (IgnoreUnknown) and keeps nothing in the Keychain.
+    [[ -n $kc || $(command -v ssh) != /usr/bin/ssh ]] || kc=$(awk 'tolower($1) == "usekeychain" { print tolower($2); exit }' "$HOME/.ssh/config.d/00-macos.conf" 2>/dev/null)
+    # ssh -G prints AddKeysToAgent yes as "true" (OpenSSH 9.9, macOS 15).
+    if [[ $kc == yes && $(sshopt addkeystoagent doctor-random-host) == @(yes|true) ]]; then
+      pass "ssh keeps passphrases in the Keychain (UseKeychain, AddKeysToAgent)"
+    else
+      fail "ssh does not use the Keychain — ./install ssh"
+    fi
+    [[ -z ${DOCTOR_SKIP_AGENT:-} ]] || return 0
+    if [[ ${SSH_AUTH_SOCK:-} == */com.apple.launchd.*/Listeners ]]; then pass "SSH_AUTH_SOCK → macOS's agent (launchd)"; else
+      warn "SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-(empty)} is not macOS's agent — passphrases stay out of the Keychain"
+    fi
+    return 0
+  fi # darwin-only }
   [[ -z ${DOCTOR_SKIP_AGENT:-} ]] || return 0
   gcr_sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/ssh
   if [[ -z ${SSH_AUTH_SOCK:-} ]]; then
@@ -221,7 +250,7 @@ check_gh() {
   local d r wrapper=$HOME/.local/bin/gh self
   self=$(readlink -f "$DOTFILES/bin/gh-identity")
   sec "GitHub CLI (gh)"
-  for d in /usr/local/bin /usr/bin /bin /snap/bin; do [[ -x $d/gh ]] && GH_REAL=$d/gh && break; done
+  for d in /usr/local/bin /usr/bin /bin /snap/bin /opt/homebrew/bin; do [[ -x $d/gh ]] && GH_REAL=$d/gh && break; done
   if [[ -z $GH_REAL ]]; then
     info "gh not installed — skipped"
     return 0
@@ -251,8 +280,16 @@ discover_identities() {
   while read -r key val; do
     cond=${key#includeif.}
     cond=${cond%.path}
-    [[ $cond == gitdir:* ]] || continue
-    pat=${cond#gitdir:}
+    case $cond in
+      gitdir/i:*) pat=${cond#gitdir/i:} ;;
+      gitdir:*)
+        pat=${cond#gitdir:}
+        # On a disk that ignores case, a case-sensitive condition misses a
+        # directory the profile spelled with another case (ADR 0045).
+        [[ $_PLATFORM_OS != darwin ]] || fail "includeIf \"$cond\" is case-sensitive on a disk that is not — ./install identity (gitdir/i:)"
+        ;;
+      *) continue ;;
+    esac
     if [[ $pat != */ ]]; then
       fail "includeIf \"$cond\" has no trailing / → it matches no repository"
       continue
@@ -479,6 +516,13 @@ check_host_keys() {
 check_agent() {
   local real open
   sec "Agent"
+  if [[ $_PLATFORM_OS == darwin ]]; then # darwin-only {
+    if [[ -z ${DOCTOR_SKIP_AGENT:-} ]]; then
+      open=$(ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ' -)
+      info "keys in macOS's agent: ${open:-(none yet: added at first use)}"
+    else info "skipped"; fi
+    return 0
+  fi # darwin-only }
   real=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/.ssh
   if [[ -z ${DOCTOR_SKIP_AGENT:-} && -S $real ]]; then
     open=$(SSH_AUTH_SOCK=$real ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ' -)

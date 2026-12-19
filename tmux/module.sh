@@ -58,7 +58,7 @@ _tm() { tmux -L "$_tmux_sock" "$@" </dev/null; }
 # _zsh in zsh/module.sh).
 _tmux_probe() {
   local d=$1
-  _tm -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300' || return 1
+  _tm -f /dev/null new-session -d -s probe -c "$HOME" 'sleep 300' >"$d/errors" 2>&1 || return 1
   _tm source-file "$HOME/.config/tmux/tmux.conf" >"$d/errors" 2>&1 || return 1
 }
 
@@ -78,7 +78,13 @@ module_doctor() {
   else
     fail "tmux $v is older than $TMUX_MIN_VERSION"
   fi
-  ok "tmux-256color terminfo is installed" infocmp tmux-256color
+  if infocmp tmux-256color >/dev/null 2>&1; then
+    pass "tmux-256color terminfo is installed"
+  elif [[ $_PLATFORM_OS == darwin ]]; then
+    info "no tmux-256color terminfo (macOS): screen-256color instead, without italics" # darwin-only
+  else
+    fail "tmux-256color terminfo is missing (ncurses)"
+  fi
   if [[ -e $HOME/.tmux.conf ]]; then
     warn "~/.tmux.conf is loaded before ~/.config/tmux/tmux.conf — move what it needs into local.conf, then delete it"
   else
@@ -91,7 +97,9 @@ module_doctor() {
   else
     pass "config (and local.conf) load without errors"
     # option|expected — the design decisions the doctor holds the config to
-    for k in "prefix|C-Space" "prefix2|C-b" "default-terminal|tmux-256color" \
+    local term=tmux-256color # what the config chooses: see tmux.conf
+    [[ $_PLATFORM_OS != darwin ]] || infocmp tmux-256color >/dev/null 2>&1 || term=screen-256color
+    for k in "prefix|C-Space" "prefix2|C-b" "default-terminal|$term" \
       "mouse|on" "base-index|1" "mode-keys|vi" "status-position|bottom" "detach-on-destroy|off"; do
       opt=${k%%|*} want=${k#*|}
       got=$(_tm show-options -gv "$opt" 2>/dev/null || _tm show-options -gwv "$opt" 2>/dev/null)
@@ -112,6 +120,9 @@ module_doctor() {
     got=$(_tm show-options -sv copy-command)
     if command -v wl-copy >/dev/null; then
       if [[ $got == wl-copy ]]; then pass "copies go to the clipboard (wl-copy)"; else fail "wl-copy installed but copy-command is '$got'"; fi
+    elif command -v pbcopy >/dev/null; then # darwin-only {
+      if [[ $got == pbcopy ]]; then pass "copies go to the clipboard (pbcopy)"; else fail "pbcopy present but copy-command is '$got'"; fi
+      # darwin-only }
     elif [[ -n ${WAYLAND_DISPLAY:-} && -z ${DOCTOR_SKIP_DEPS:-} ]]; then
       warn "wl-copy missing: copies reach the clipboard only via OSC 52 — $(pkg_hint wl-clipboard)"
     else
