@@ -82,6 +82,7 @@ launchctl kickstart gui/$(id -u)/dotfiles.healthcheck
 ```
 
 Expected:
+
 - within a minute, a notification "dotfiles doctor: 0 FAIL, 1 WARN …";
 - `cat ~/.local/state/dotfiles/healthcheck/last.status` shows a fresh time and `0 0 1`.
 
@@ -96,6 +97,7 @@ cd ~/Workspace/personal/dotfiles && ./install && ./doctor --json | jq '.ok, .sum
 ```
 
 Expected:
+
 - `./install` says `0 changed`;
 - `true`, then 0 fail and 0 drift.
 
