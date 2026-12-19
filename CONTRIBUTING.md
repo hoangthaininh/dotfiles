@@ -72,6 +72,7 @@ make publish              # the acceptance test again, then push main and the ta
 
 `make release` refuses unless you are on `main`, with nothing uncommitted, `main` equal to `origin/main`, and CI green for it.
 **Nothing is published that was not set up locally first, the way a person would:** `tools/acceptance` runs the tag's own bootstrap through a pipe, as `bash <(curl …)` does, verifying the tag with the release keys embedded in it (no test hook for keys), in a throwaway `$HOME`, and requires a clean doctor; `make publish` pushes only after it passes. `make acceptance` does the same for the current commit before any release, in a clone tagged with your key.
+**A number is never reused** ([ADR 0044](docs/adr/0044-release-numbers-never-reused.md)): a candidate that fails acceptance is abandoned (`tools/release --abandon "<reason>"`, which `make release` and `make publish` run themselves). Its number goes into `.github/release-skipped`, and the next release skips it, so the published tags may have gaps.
 On the tag, the release workflow verifies the signature against [.github/allowed_signers](.github/allowed_signers), runs CI again, and publishes the GitHub release with a source archive, `SHA256SUMS` and build provenance ([ADR 0034](docs/adr/0034-ci-cd.md)).
 Release tags and releases are immutable: a bad release is fixed by the next one.
 

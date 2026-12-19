@@ -45,6 +45,7 @@
 | [0041](0041-dotfiles-update.md) | `dotfiles update`: only to a verified release | Accepted |
 | [0042](0042-portability-seams-corrections.md) | Portability seams: what the first audit missed | Accepted |
 | [0043](0043-macos.md) | macOS: experimental until a person has used it | Accepted |
+| [0044](0044-release-numbers-never-reused.md) | A release number is never reused | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

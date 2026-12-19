@@ -239,12 +239,17 @@ Usage: tools/release [--dry-run]       prepare: release commit + signed tag, LOC
        tools/release --to X.Y.Z        prepare a chosen version (e.g. 1.0.0, ADR 0033)
        tools/release --publish         push main and the tag; CI makes the GitHub release
        tools/release --check-tag TAG   (CI) TAG is annotated, in CHANGELOG.md, on main
+       tools/release --abandon REASON  drop the prepared, unpublished candidate
+                                       (make release does it when acceptance fails)
 
 The version comes from the Unreleased section of CHANGELOG.md:
                     0.y.z (initial development)    from 1.0.0
   "**Breaking:**"   MINOR  (0.1.4 → 0.2.0)         MAJOR  (1.4.2 → 2.0.0)
   "### Added"       PATCH  (0.1.4 → 0.1.5)         MINOR  (1.4.2 → 1.5.0)
   anything else     PATCH                          PATCH
+A version number is never reused (ADR 0044): an abandoned candidate's number
+is recorded in .github/release-skipped, and the next release skips it, so
+the published tags may have gaps.
 A Breaking entry needs an "### Upgrading" subsection. The first release (no
 tag yet) is 0.1.0. Leaving 0.y.z for 1.0.0 is a decision: only with --to.
 Conventional Commits since the last tag must agree: a breaking commit (type!:
@@ -363,8 +368,8 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `make reference` | Regenerate docs/reference.md from the sources (tests/reference.test.sh checks it) |
 | `make coverage` | Line coverage of the engine (kcov), with a floor that only goes up |
 | `make acceptance` | Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it |
-| `make release` | Prepare a release locally (signed commit + tag), then set it up as the README says (tools/acceptance) |
-| `make publish` | Re-run the acceptance test on the release tag, then push it; CI makes the GitHub release |
+| `make release` | Prepare a release locally (signed commit + tag), then set it up as the README says; a failed candidate is abandoned |
+| `make publish` | Re-run the acceptance test on the release tag, then push it; a failed candidate is abandoned |
 | `make ci-macos` | CI job on macOS (experimental, ADR 0043): the tests that do not install modules (lint runs on Linux, pinned) |
 | `make ci-lint` | CI job: shell + docs lint |
 | `make ci-test` | CI job: every test but mutation, under kcov (tests and coverage in one run) |

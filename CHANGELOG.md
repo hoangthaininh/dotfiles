@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- Release numbers are never reused (ADR 0044): a candidate that fails its acceptance test is abandoned, its number is recorded in `.github/release-skipped` with the reason, and the next release skips it. The published versions may therefore have gaps.
+
 ## [0.2.11] - 2026-12-19
 
 ### Added

@@ -89,12 +89,12 @@ coverage: ## Line coverage of the engine (kcov), with a floor that only goes up
 acceptance: ## Set the current commit up as the README says (piped bootstrap, embedded keys), before releasing it
 	@tools/acceptance --head
 
-release: ## Prepare a release locally (signed commit + tag), then set it up as the README says (tools/acceptance)
+release: ## Prepare a release locally (signed commit + tag), then set it up as the README says; a failed candidate is abandoned
 	@tools/release
-	@tools/acceptance
+	@tools/acceptance || { tools/release --abandon "acceptance failed"; exit 1; }
 
-publish: ## Re-run the acceptance test on the release tag, then push it; CI makes the GitHub release
-	@tools/acceptance
+publish: ## Re-run the acceptance test on the release tag, then push it; a failed candidate is abandoned
+	@tools/acceptance || { tools/release --abandon "acceptance failed before publishing"; exit 1; }
 	@tools/release --publish
 
 # --- CI ----------------------------------------------------------------------------------

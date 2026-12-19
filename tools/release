@@ -5,12 +5,17 @@
 #        tools/release --to X.Y.Z        prepare a chosen version (e.g. 1.0.0, ADR 0033)
 #        tools/release --publish         push main and the tag; CI makes the GitHub release
 #        tools/release --check-tag TAG   (CI) TAG is annotated, in CHANGELOG.md, on main
+#        tools/release --abandon REASON  drop the prepared, unpublished candidate
+#                                        (make release does it when acceptance fails)
 #
 # The version comes from the Unreleased section of CHANGELOG.md:
 #                     0.y.z (initial development)    from 1.0.0
 #   "**Breaking:**"   MINOR  (0.1.4 → 0.2.0)         MAJOR  (1.4.2 → 2.0.0)
 #   "### Added"       PATCH  (0.1.4 → 0.1.5)         MINOR  (1.4.2 → 1.5.0)
 #   anything else     PATCH                          PATCH
+# A version number is never reused (ADR 0044): an abandoned candidate's number
+# is recorded in .github/release-skipped, and the next release skips it, so
+# the published tags may have gaps.
 # A Breaking entry needs an "### Upgrading" subsection. The first release (no
 # tag yet) is 0.1.0. Leaving 0.y.z for 1.0.0 is a decision: only with --to.
 # Conventional Commits since the last tag must agree: a breaking commit (type!:
@@ -30,6 +35,7 @@ usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repository"
 cd "$repo"
 CL=CHANGELOG.md
+SKIPPED=.github/release-skipped
 VERSION_RE='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
 FIRST=v0.1.0
 
@@ -112,8 +118,15 @@ prepare() {
     [[ v$to =~ $VERSION_RE ]] || die "--to needs X.Y.Z, got '$to'"
     [[ -z $last ]] || [[ $(printf '%s\n%s\n' "${last#v}" "$to" | sort -V | tail -n1) == "$to" && v$to != "$last" ]] \
       || die "--to $to is not newer than $last"
+    ! skipped "v$to" || die "v$to was abandoned ($SKIPPED): a number is never reused — choose another"
     next=v$to kind=chosen
   fi
+  # A number an abandoned candidate had is never given again (ADR 0044).
+  while skipped "$next"; do
+    [[ $next =~ $VERSION_RE ]]
+    next="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+    kind="$kind, after an abandoned number"
+  done
   version=${next#v}
   date=${RELEASE_DATE:-$(date +%F)}
   printf 'release: %s → %s (%s)\n\n%s\n' "${last:-(none)}" "$next" "$kind" "$body"
@@ -162,12 +175,45 @@ check_tag() {
   echo "release: $tag is annotated, in $CL, and on main"
 }
 
+# skipped <vX.Y.Z> — the number was given to a candidate that was abandoned.
+skipped() { [[ -f $SKIPPED ]] && grep -qE "^${1//./\\.}( |\$)" "$SKIPPED"; }
+
+# abandon <reason> — drop the release candidate at HEAD, which was never
+# published: its tag and its release commit go, its number is recorded as
+# skipped (with the reason, committed), and the next release takes the next
+# one. A published release is never abandoned: it is fixed by the next one.
+abandon() {
+  local reason=$1 tag
+  [[ -n ${reason//[[:space:]]/} ]] || die "--abandon needs a reason"
+  [[ $(git symbolic-ref --short HEAD 2>/dev/null) == main ]] || die "not on main"
+  [[ -z $(git status --porcelain) ]] || die "uncommitted changes: commit or stash them first"
+  tag=$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null) \
+    || die "HEAD is not a release candidate (no release tag on it)"
+  [[ $(git log -1 --format=%s) == "chore(release): $tag" ]] || die "HEAD is not the release commit of $tag"
+  [[ $(git diff --name-only HEAD~1 HEAD) == "$CL" ]] || die "the release commit of $tag changes more than $CL: not touching it"
+  if [[ -z ${RELEASE_SKIP_REMOTE:-} ]]; then # tests only
+    if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+      die "$tag is published: a published release is never abandoned — fix it with the next one"
+    fi
+    ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null || die "the release commit of $tag is on origin/main already"
+  fi
+  git tag -d "$tag" >/dev/null
+  git reset -q --hard HEAD~1
+  mkdir -p "${SKIPPED%/*}"
+  printf '%s %s %s\n' "$tag" "${RELEASE_DATE:-$(date +%F)}" "$reason" >>"$SKIPPED"
+  git add "$SKIPPED"
+  git commit -q -m "chore(release): $tag abandoned — $reason"
+  git verify-commit HEAD >/dev/null 2>&1 || die "the record commit is not signed"
+  echo "release: $tag abandoned ($reason): its number is never reused; the next release skips it"
+}
+
 case ${1:-} in
   "") prepare 0 ;;
   --dry-run | -n) prepare 1 ;;
   --to) prepare 0 "${2:?--to needs a version, e.g. --to 1.0.0}" ;;
   --publish) publish ;;
   --check-tag) check_tag "${2:?--check-tag needs a tag}" ;;
+  --abandon) abandon "${2:-}" ;;
   -h | --help) usage ;;
   *) die "unknown option: $1 (see --help)" ;;
 esac
