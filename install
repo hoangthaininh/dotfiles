@@ -22,6 +22,8 @@ DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 export DOTFILES
 # shellcheck source=lib/log.sh
 source "$DOTFILES/lib/log.sh"
+# shellcheck source=lib/platform.sh
+source "$DOTFILES/lib/platform.sh"
 # shellcheck source=lib/validate.sh
 source "$DOTFILES/lib/validate.sh"
 # shellcheck source=lib/fs.sh
@@ -65,7 +67,7 @@ deps_of() {
       printf '%s\n' "${MODULE_DEPS[@]}"
       ((headless)) || printf '%s\n' "${MODULE_DEPS_DESKTOP[@]}"
     )
-  done | sed '/^$/d' | sort -u | paste -sd' ' # sed, not grep: no packages is not an error
+  done | sed '/^$/d' | sort -u | paste -sd' ' - # sed, not grep: no packages is not an error
 }
 
 DOTFILES_MODE=apply
@@ -107,6 +109,7 @@ fi
 
 [[ $HOME == /* && -d $HOME ]] || die "HOME is not a directory: $HOME"
 ((EUID != 0)) || [[ -n ${DOTFILES_ALLOW_ROOT:-} ]] || die "refusing to run as root"
+platform_require
 
 # Scratch space for this run: every mktemp in modules and lib lands here, and
 # it is removed on exit — also when a module dies halfway.

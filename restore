@@ -17,10 +17,13 @@ DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 export DOTFILES
 # shellcheck source=lib/log.sh
 source "$DOTFILES/lib/log.sh"
+# shellcheck source=lib/platform.sh
+source "$DOTFILES/lib/platform.sh"
 # shellcheck source=lib/validate.sh
 source "$DOTFILES/lib/validate.sh"
 # shellcheck source=lib/fs.sh
 source "$DOTFILES/lib/fs.sh"
+platform_require
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 
@@ -38,7 +41,7 @@ while (($#)); do
       for d in "$ROOT"/*/; do
         [[ -d $d ]] || continue
         printf '%s  (%s files)\n' "$(basename "$d")" "$(find "$d" \( -type f -o -type l \) | wc -l)"
-        find "$d" \( -type f -o -type l \) -printf '    ~/%P\n' | sort
+        find "$d" \( -type f -o -type l \) | sed "s|^$d/|    ~/|" | sort
       done
       exit 0
       ;;

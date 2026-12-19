@@ -78,7 +78,7 @@ _agents_settings() {
   jq -s "$_AGENTS_JQ_MERGE" "${inputs[@]}" >"$tmp"
   # Compare meaning, not formatting: Claude Code rewrites the file its own way.
   if [[ -e $dst ]] && [[ $(jq -S . "$dst") == "$(jq -S . "$tmp")" ]] \
-    && [[ $(stat -c %a "$dst") == 600 ]]; then
+    && [[ $(file_mode "$dst") == 600 ]]; then
     _record unchanged file "$dst"
   else
     put_file "$tmp" "$dst" 600
@@ -137,7 +137,7 @@ module_doctor() {
           fail "Claude Code does not deny $r — ./install agents"
         fi
       done
-      mode=$(stat -c %a "$s")
+      mode=$(file_mode "$s")
       if ((8#$mode & 8#002)); then fail "$(tildify "$s") is world-writable (mode $mode): anyone could grant permissions"; else pass "$(tildify "$s") is not world-writable"; fi
     fi
   fi

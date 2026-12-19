@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# lib/platform.sh (ADR 0039): the system-specific primitives, and the refusal
+# of a system that is not supported yet — before anything is installed.
+# shellcheck source=helpers.sh
+source "$(dirname -- "$0")/helpers.sh"
+# shellcheck source=../lib/log.sh
+source "$REPO/lib/log.sh"
+# shellcheck source=../lib/platform.sh
+source "$REPO/lib/platform.sh"
+# shellcheck source=../lib/version.sh
+source "$REPO/lib/version.sh"
+t_home
+
+# --- primitives ---------------------------------------------------------------------------
+f=$(t_tmpdir)/f
+: >"$f" && chmod 640 "$f"
+assert_eq "$(file_mode "$f")" 640 "file_mode"
+assert_eq "$(file_owner "$f")" "$(id -u)" "file_owner"
+assert_eq "$(file_mode "$f.missing")" "" "file_mode of a missing file is empty"
+assert_eq "$(login_shell)" "$(getent passwd "$(id -un)" | cut -d: -f7)" "login_shell"
+assert_eq "$(printf abc | sha256_stdin)" ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad "sha256_stdin"
+assert_eq "$(TZ=UTC epoch_format 86400 '%Y-%m-%d %H:%M')" "1970-01-02 00:00" "epoch_format"
+assert_contains "$(pkg_hint tmux wl-clipboard)" "tmux wl-clipboard" "pkg_hint names the packages"
+assert_eq "$(platform_os)" linux "platform_os on this system"
+
+# lock_fd: a second exclusive lock waits, then times out (1); free, it is taken (0).
+lock=$(t_tmpdir)/lock
+(
+  exec 8>>"$lock"
+  lock_fd exclusive 8 1
+  sleep 3
+) &
+holder=$!
+sleep 0.5
+rc=0
+(
+  exec 9>>"$lock"
+  lock_fd exclusive 9 1
+) || rc=$?
+assert_eq "$rc" 1 "a held lock times out"
+wait "$holder"
+(
+  exec 9>>"$lock"
+  lock_fd shared 9 1
+) || fail "a free lock was not taken"
+
+# --- versions: numeric, not string order; the same on every system -------------------------
+version_gt v2.0.10 v2.0.9 || fail "2.0.10 > 2.0.9"
+version_gt 3.6 3.5.9 || fail "3.6 > 3.5.9"
+! version_gt 3.6 3.6.0 || fail "3.6 = 3.6.0 is not newer"
+version_ge 3.6 3.6.0 || fail "3.6 >= 3.6.0"
+! version_ge 3.3 3.6 || fail "3.3 < 3.6"
+rc=0 && version_gt 3.x 1 || rc=$?
+assert_eq "$rc" 2 "a non-version is refused"
+! version_ge 1 x || fail "version_ge is false for a non-version"
+assert_eq "$(printf 'v0.2.10\nv0.2.9\nv0.10.0\nv0.9.9\n' | version_max)" v0.10.0 "version_max"
+
+# --- another system is refused, with the reason, before anything runs -----------------------
+fake=$(t_tmpdir)
+for os in Darwin FreeBSD; do
+  printf '#!/bin/sh\necho %s\n' "$os" >"$fake/uname"
+  chmod +x "$fake/uname"
+  out=$(PATH="$fake:$PATH" "$REPO/install" 2>&1) && fail "install ran on $os"
+  case $os in
+    Darwin) assert_contains "$out" "macOS is not supported yet" "macOS: refused, planned" ;;
+    *) assert_contains "$out" "unsupported system: FreeBSD" "another system: refused" ;;
+  esac
+  [[ ! -e $HOME/.ssh/config ]] || fail "install changed something on $os"
+  out=$(PATH="$fake:$PATH" "$REPO/doctor" 2>&1) && fail "doctor ran on $os"
+done
+echo "platform: ok"

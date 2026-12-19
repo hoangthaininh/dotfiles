@@ -18,7 +18,7 @@ module_doctor() {
   local err cfg
   sec "starship"
   if ! command -v starship >/dev/null; then
-    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "starship not installed — sudo apt install starship"; else info "starship not installed — skipped"; fi
+    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "starship not installed — $(pkg_hint starship)"; else info "starship not installed — skipped"; fi
     check_result
     return
   fi

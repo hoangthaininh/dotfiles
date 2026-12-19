@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- Preparing for macOS (ADR 0039): everything that differs between Linux and macOS goes through `lib/platform.sh`, or uses a form that is the same on both; `tests/portability.test.sh` rejects the GNU-only forms elsewhere. Behaviour on Linux is unchanged. `./install`, `./doctor` and `./restore` refuse an unsupported system at once, saying why, instead of failing halfway.
+
 ## [0.2.5] - 2026-12-18
 
 ### Added

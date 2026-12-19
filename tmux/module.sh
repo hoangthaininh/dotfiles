@@ -44,12 +44,12 @@ module_doctor() {
   local d v k opt want got conf=$HOME/.config/tmux/tmux.conf
   sec "tmux"
   if ! command -v tmux >/dev/null; then
-    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "tmux not installed — sudo apt install tmux"; else info "tmux not installed — skipped"; fi
+    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "tmux not installed — $(pkg_hint tmux)"; else info "tmux not installed — skipped"; fi
     check_result
     return
   fi
   v=$(tmux -V | awk '{print $2}' | tr -cd '0-9.')
-  if [[ $(printf '%s\n%s\n' "$TMUX_MIN_VERSION" "$v" | sort -V | head -n1) == "$TMUX_MIN_VERSION" ]]; then
+  if version_ge "$v" "$TMUX_MIN_VERSION"; then
     pass "tmux $v (>= $TMUX_MIN_VERSION)"
   else
     fail "tmux $v is older than $TMUX_MIN_VERSION"
@@ -89,7 +89,7 @@ module_doctor() {
     if command -v wl-copy >/dev/null; then
       if [[ $got == wl-copy ]]; then pass "copies go to the clipboard (wl-copy)"; else fail "wl-copy installed but copy-command is '$got'"; fi
     elif [[ -n ${WAYLAND_DISPLAY:-} && -z ${DOCTOR_SKIP_DEPS:-} ]]; then
-      warn "wl-copy missing: copies reach the clipboard only via OSC 52 — sudo apt install wl-clipboard"
+      warn "wl-copy missing: copies reach the clipboard only via OSC 52 — $(pkg_hint wl-clipboard)"
     else
       info "no wl-copy and no Wayland session: copies use OSC 52 only"
     fi

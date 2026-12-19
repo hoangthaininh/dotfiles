@@ -36,7 +36,7 @@ shopt -s inherit_errexit
 
 DOTFILES=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)
 export DOTFILES
-for f in log validate env profile version; do
+for f in log platform validate env profile version; do
   # shellcheck source=/dev/null
   source "$DOTFILES/lib/$f.sh"
 done
@@ -390,7 +390,7 @@ identity_list() {
     email=$(email_var "$id")
     if [[ -n ${!email:-} ]]; then src=local.env; elif [[ -n $(reg "$f" email) ]]; then src=profile; else src=missing; fi
     printf '%-14s %-9s %-34s %-16s %-10s %s\n' "$id" "$(if [[ -n $(reg "$f" tag) ]]; then echo "tag"; else echo "default"; fi)" \
-      "$(reg_all "$f" dir | paste -sd,)" "$(reg "$f" github)" "$src" "$(reg "$f" key) ($keyst)"
+      "$(reg_all "$f" dir | paste -sd, -)" "$(reg "$f" github)" "$src" "$(reg "$f" key) ($keyst)"
   done < <(identity_files)
 }
 

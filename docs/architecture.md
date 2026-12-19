@@ -9,7 +9,7 @@ For *why* each piece is the way it is, follow the ADR links; for what it defends
 flowchart LR
   subgraph repo["Engine (this repository)"]
     entry["install · doctor · restore"]
-    lib["lib/: fs · env · profile · validate · render · check · json"]
+    lib["lib/: fs · env · profile · validate · platform · render · check · json"]
     mods["modules: ssh · git · identity · zsh · starship · tmux · secrets · agents · healthcheck"]
   end
   subgraph data["Data"]
@@ -42,6 +42,8 @@ flowchart LR
 | `lib/env.sh` | Parses `local.env` (never sources it), prompts for missing values, rejects placeholders |
 | `lib/profile.sh` | Resolves `PROFILE_PATH` into layers and lists their files; layers add, never override |
 | `lib/validate.sh` | The one definition of every input rule |
+| `lib/platform.sh` | The one place that knows the operating system: file modes, login shell, locks, package hints; refuses an unsupported system ([ADR 0039](adr/0039-portability-seams.md)) |
+| `lib/version.sh` | The engine's version; version comparison in pure bash |
 | `lib/render.sh` | `{{ NAME }}` templates, fail-closed on undefined values |
 | `lib/check.sh`, `lib/json.sh` | Doctor output: PASS/FAIL/WARN lines, and the JSON report |
 | `<module>/module.sh` | `MODULE_DESC`, `MODULE_DEPS`, `module_install`, optional `module_doctor` ([modules.md](modules.md)) |

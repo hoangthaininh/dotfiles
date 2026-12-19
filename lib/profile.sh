@@ -1,4 +1,8 @@
 # shellcheck shell=bash
+# shellcheck source=platform.sh
+# Needs lib/platform.sh; loaded here when the caller has not (an older
+# bootstrap sources this file alone).
+[[ $(type -t file_mode) == function ]] || source "${BASH_SOURCE[0]%/*}/platform.sh"
 # Profiles: the DATA the engine works on, separate from the engine (ADR 0026).
 #
 # A profile layer is a directory with any of (format: ADR 0035):
@@ -93,7 +97,7 @@ profile_dirs() {
     d=$(cd -- "$d" && pwd -P)
     # Its files become ssh config and signing identities: it must be yours, or
     # root's (an organisation's layer installed system-wide, e.g. in /opt).
-    owner=$(stat -c %u "$d")
+    owner=$(file_owner "$d")
     [[ $owner == "$EUID" || $owner == 0 || $EUID == 0 ]] || die "PROFILE_PATH: $d is owned by uid $owner, not by you or root"
     [[ $seen != *$'\n'"$d"$'\n'* ]] || die "PROFILE_PATH: $d is listed twice"
     _profile_conf_check "$d"

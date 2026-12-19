@@ -1,4 +1,8 @@
 # shellcheck shell=bash
+# shellcheck source=platform.sh
+# Needs lib/platform.sh; loaded here when the caller has not (an older
+# bootstrap sources this file alone).
+[[ $(type -t file_mode) == function ]] || source "${BASH_SOURCE[0]%/*}/platform.sh"
 # Idempotent filesystem primitives.
 #
 # Every mutation of $HOME goes through these functions, so that --dry-run,
@@ -99,7 +103,7 @@ link() {
 put_file() {
   local src=$1 dst=$2 mode=$3 tmp
   _assert_in_home "$dst"
-  if [[ -f $dst && ! -L $dst ]] && cmp -s "$src" "$dst" && [[ $(stat -c %a "$dst") == "$mode" ]]; then
+  if [[ -f $dst && ! -L $dst ]] && cmp -s "$src" "$dst" && [[ $(file_mode "$dst") == "$mode" ]]; then
     _record unchanged file "$dst"
     return 0
   fi
@@ -175,7 +179,7 @@ restore_item() {
       _record unchanged restore "$dst"
       return 0
     fi
-  elif [[ -f $dst && ! -L $dst ]] && cmp -s "$src" "$dst" && [[ $(stat -c %a "$dst") == "$(stat -c %a "$src")" ]]; then
+  elif [[ -f $dst && ! -L $dst ]] && cmp -s "$src" "$dst" && [[ $(file_mode "$dst") == "$(file_mode "$src")" ]]; then
     _record unchanged restore "$dst"
     return 0
   fi
@@ -193,13 +197,13 @@ restore_item() {
 # readers (--check, --dry-run, the doctor) only wait for writers. The lock is
 # held until the process exits. DOTFILES_LOCK_WAIT: seconds (default 60).
 dotfiles_lock() {
-  local f=$HOME/.local/state/dotfiles/lock flag=-x
-  [[ $1 == shared ]] && flag=-s
-  command -v flock >/dev/null || return 0
+  local f=$HOME/.local/state/dotfiles/lock rc=0
   mkdir -p "${f%/*}"
   exec {DOTFILES_LOCK_FD}>>"$f"
-  flock "$flag" -w "${DOTFILES_LOCK_WAIT:-60}" "$DOTFILES_LOCK_FD" \
-    || die "another ./install or ./restore is running (lock: $(tildify "$f"))"
+  lock_fd "$1" "$DOTFILES_LOCK_FD" "${DOTFILES_LOCK_WAIT:-60}" || rc=$?
+  # 2: no locking tool on this system (util-linux's flock missing) — the run
+  # goes on unlocked, as before; lib/platform.sh is where a system gets one.
+  ((rc != 1)) || die "another ./install or ./restore is running (lock: $(tildify "$f"))"
 }
 
 # prune_backups — keep the newest DOTFILES_BACKUP_KEEP (default 20) run dirs.
@@ -207,7 +211,7 @@ prune_backups() {
   local root=${DOTFILES_BACKUP_DIR%/*} keep=${DOTFILES_BACKUP_KEEP:-20}
   local -a runs
   [[ -d $root ]] || return 0
-  mapfile -t runs < <(find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+  mapfile -t runs < <(find "$root" -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||' | sort)
   ((${#runs[@]} > keep)) || return 0
   local r
   for r in "${runs[@]:0:${#runs[@]}-keep}"; do rm -rf -- "${root:?}/$r"; done

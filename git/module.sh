@@ -55,7 +55,7 @@ module_doctor() {
     if [[ $pager == delta* ]]; then
       fail "core.pager is delta but delta is not installed — every paged git command breaks; run ./install git"
     elif [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then
-      warn "delta not installed: diffs page through plain less — sudo apt install git-delta, then ./install git"
+      warn "delta not installed: diffs page through plain less — $(pkg_hint git-delta), then ./install git"
     else
       info "delta not installed — skipped"
     fi

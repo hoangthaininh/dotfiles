@@ -28,12 +28,12 @@ module_doctor() {
   sec "secrets"
   if [[ -L $lib && -r $lib ]]; then pass "direnv loads the secrets helpers ($(tildify "$lib"))"; else fail "$(tildify "$lib") missing — ./install secrets"; fi
   if [[ -f $id ]]; then
-    if [[ $(stat -c %a "$id") == 600 ]]; then pass "age identity is 600"; else fail "$(tildify "$id") is $(stat -c %a "$id") — chmod 600 $(tildify "$id")"; fi
+    if [[ $(file_mode "$id") == 600 ]]; then pass "age identity is 600"; else fail "$(tildify "$id") is $(file_mode "$id") — chmod 600 $(tildify "$id")"; fi
   else
     info "no age identity yet — age-env init (only needed to use encrypted .env files)"
   fi
   if ! command -v age >/dev/null || ! command -v direnv >/dev/null; then
-    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "age or direnv not installed — sudo apt install age direnv"; else info "age/direnv not installed — round trip skipped"; fi
+    if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then warn "age or direnv not installed — $(pkg_hint age direnv)"; else info "age/direnv not installed — round trip skipped"; fi
     check_result
     return
   fi
@@ -55,7 +55,7 @@ module_doctor() {
   else
     fail "use_age_env round trip: '${out//$'\n'/ | }'"
   fi
-  if [[ -z $(find "$t" -newer "$t/.env.age" -type f ! -name key) ]]; then pass "no plaintext written while loading"; else fail "plaintext file written while loading: $(find "$t" -newer "$t/.env.age" -type f -printf '%f ')"; fi
+  if [[ -z $(find "$t" -newer "$t/.env.age" -type f ! -name key) ]]; then pass "no plaintext written while loading"; else fail "plaintext file written while loading: $(find "$t" -newer "$t/.env.age" -type f | sed 's|.*/||' | paste -sd' ' -)"; fi
   rm -rf "$t"
   check_result
 }

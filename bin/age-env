@@ -49,9 +49,9 @@ case ${1:-} in
     trap 'rm -rf "$tmp"' EXIT
     plain=$tmp/$(basename -- "${f%.age}")
     if [[ -f $f ]]; then age --decrypt --identity "$ID" -o "$plain" "$f"; else : >"$plain"; fi
-    before=$(sha256sum <"$plain")
+    before=$(git hash-object --stdin <"$plain") # changed? (git: the same on every system)
     "${EDITOR:-nano}" "$plain"
-    if [[ $(sha256sum <"$plain") == "$before" && -f $f ]]; then
+    if [[ $(git hash-object --stdin <"$plain") == "$before" && -f $f ]]; then
       echo "age-env: unchanged"
       exit 0
     fi

@@ -76,7 +76,7 @@ module_doctor() {
   if [[ -r $state/last.status ]]; then
     read -r when rc fails warns mode <"$state/last.status"
     age=$((($(date +%s) - when) / 86400))
-    status="$(date -d "@$when" '+%Y-%m-%d %H:%M') ($age days ago, $mode)"
+    status="$(epoch_format "$when" '%Y-%m-%d %H:%M') ($age days ago, $mode)"
     if ((rc == 0 && fails == 0 && warns == 0)); then
       pass "last check $status: clean"
     else

@@ -107,7 +107,7 @@ module_doctor() {
   out=$(_zsh -i -c 'compaudit' 2>&1)
   if [[ -z $out ]]; then pass "completion directories are secure (compaudit)"; else fail "compaudit: ${out//$'\n'/ | }"; fi
   if [[ -f $HOME/.zsh_history ]]; then
-    if [[ $(stat -c %a "$HOME/.zsh_history") == 600 ]]; then pass "~/.zsh_history is 600"; else fail "~/.zsh_history is $(stat -c %a "$HOME/.zsh_history") — chmod 600 ~/.zsh_history"; fi
+    if [[ $(file_mode "$HOME/.zsh_history") == 600 ]]; then pass "~/.zsh_history is 600"; else fail "~/.zsh_history is $(file_mode "$HOME/.zsh_history") — chmod 600 ~/.zsh_history"; fi
   else
     fail "~/.zsh_history was not created by an interactive shell"
   fi
@@ -122,7 +122,7 @@ module_doctor() {
 
   sec "zsh: machine"
   if [[ -z ${DOCTOR_SKIP_LOGIN_SHELL:-} ]]; then
-    f=$(getent passwd "$(id -un)" | cut -d: -f7)
+    f=$(login_shell)
     if [[ ${f##*/} == zsh ]]; then pass "login shell is $f"; else warn "login shell is $f — chsh -s /usr/bin/zsh"; fi
   fi
   if [[ -z ${DOCTOR_SKIP_DEPS:-} ]]; then
@@ -132,7 +132,7 @@ module_doctor() {
     for f in zsh-autosuggestions zsh-syntax-highlighting; do
       [[ -r /usr/share/$f/$f.zsh ]] || missing+=("$f")
     done
-    if ((${#missing[@]} == 0)); then pass "all packages installed"; else warn "missing packages: sudo apt install ${missing[*]}"; fi
+    if ((${#missing[@]} == 0)); then pass "all packages installed"; else warn "missing packages: $(pkg_hint "${missing[@]}")"; fi
   fi
   check_result
 }

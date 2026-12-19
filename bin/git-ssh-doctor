@@ -25,6 +25,10 @@ PINNED=$HOME/.ssh/known_hosts.pinned
 source "$DOTFILES/lib/check.sh"
 # shellcheck source=../lib/log.sh
 source "$DOTFILES/lib/log.sh"
+# shellcheck source=../lib/platform.sh
+source "$DOTFILES/lib/platform.sh"
+# shellcheck source=../lib/version.sh
+source "$DOTFILES/lib/version.sh"
 # shellcheck source=../lib/validate.sh
 source "$DOTFILES/lib/validate.sh"
 # shellcheck source=../lib/profile.sh
@@ -49,8 +53,8 @@ expand() {
   [[ $p == "~"* ]] && p=$HOME${p:1}
   printf '%s' "$p"
 }
-vge() { printf '%s\n%s\n' "$2" "$1" | sort -V -C; }
-mode() { stat -c %a "$1" 2>/dev/null; }
+vge() { version_ge "$1" "$2"; }
+mode() { file_mode "$1"; }
 # The effective git config outside any repository (see check_git_global).
 gg() { GIT_CEILING_DIRECTORIES=$TMP git -C "$TMP/norepo" config --includes "$@" 2>/dev/null; }
 # forges_of <id> — the identity's forges; github.com when it names none.
@@ -81,7 +85,7 @@ offered() {
   sshg "$@" | awk '$1=="identityfile"{print $2}' | while read -r f; do
     f=$(expand "$f")
     [[ -e $f ]] && basename "$f"
-  done | paste -sd' '
+  done | paste -sd' ' -
 }
 expect_keys() {
   local want=$1 got
@@ -475,7 +479,7 @@ check_agent() {
   sec "Agent"
   real=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/.ssh
   if [[ -z ${DOCTOR_SKIP_AGENT:-} && -S $real ]]; then
-    open=$(SSH_AUTH_SOCK=$real ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ')
+    open=$(SSH_AUTH_SOCK=$real ssh-add -l 2>/dev/null | awk '$2 ~ /^SHA256:/{print $3}' | paste -sd' ' -)
     info "keys actually unlocked (gcr backend): ${open:-(none)}"
   else info "skipped"; fi
 }

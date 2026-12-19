@@ -9,6 +9,7 @@
 - Read data, never execute it: `local.env` is parsed, registries are read with `git config -f`.
 - Fail with an actionable message: what is wrong, where, what to run. Expected failures use `die`; anything else is caught by the `ERR` trap of `install`/`restore`, which reports file, line and command.
 - Validate input only through `lib/validate.sh`: no new inline regex for a rule that already exists there.
+- Anything that differs between Linux and macOS goes through `lib/platform.sh` (`file_mode`, `login_shell`, `lock_fd`, `pkg_hint`…), or uses a form that is the same on GNU and BSD (`version_gt`, `paste -sd X -`, `sed -i.bak`). `tests/portability.test.sh` enforces it ([ADR 0039](adr/0039-portability-seams.md)).
 - Paths written into SSH config are absolute: OpenSSH expands `~` from the passwd entry, not `$HOME`.
 
 ## Files and data

@@ -263,7 +263,7 @@ module_install() {
   } >"$out/identities.tsv"
 
   # Every forge any identity uses: host keys come ONLY from the pinned file (ADR 0007).
-  forges_csv=$(sort -u "$out/forges" | paste -sd,)
+  forges_csv=$(sort -u "$out/forges" | paste -sd, -)
   {
     generated_header "the profile's identity/*.conf (forge list) + pinned host keys"
     printf 'Match host %s\n' "$forges_csv"
