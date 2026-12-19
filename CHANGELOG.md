@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-19
+
 ### Added
 
 - The bootstrap on macOS (experimental, with `DOTFILES_EXPERIMENTAL_MACOS=1`; ADR 0043). It starts under macOS's bash 3.2, checks for the Xcode command line tools, installs Homebrew and bash 5, and goes on under bash 5. Packages come from Homebrew; `./install --deps` prints Homebrew's names there. While the experiment only reads, its install step is a dry run.
@@ -163,7 +165,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.7...v0.2.8
