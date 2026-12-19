@@ -57,5 +57,13 @@ lock_fd() {
   flock "$flag" -w "$3" "$2"
 }
 
+# copy_exact <src> <dst> — copy a file, or a link as a link, with its mode
+# and times, to exactly <dst>: never into a directory <dst> names.
+copy_exact() { cp -P -p -T -- "$1" "$2"; }
+
+# move_into_place <tmp> <dst> — rename <tmp> to <dst> atomically, replacing
+# it; never into a directory that a link at <dst> points to (GNU mv -T).
+move_into_place() { mv -f -T -- "$1" "$2"; }
+
 # pkg_hint <package...> — the command that installs these packages here.
 pkg_hint() { printf 'sudo apt install -y %s' "$*"; }

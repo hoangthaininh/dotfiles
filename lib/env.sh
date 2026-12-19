@@ -50,7 +50,7 @@ load_local_env() {
   while IFS= read -r line || [[ -n $line ]]; do
     n=$((n + 1))
     [[ $line != *$'\r' ]] \
-      || die "$(tildify "$DOTFILES_LOCAL_ENV"):$n: Windows (CRLF) line endings — convert: sed -i.bak 's/\r\$//' $(tildify "$DOTFILES_LOCAL_ENV") \&\& rm $(tildify "$DOTFILES_LOCAL_ENV").bak"
+      || die "$(tildify "$DOTFILES_LOCAL_ENV"):$n: Windows (CRLF) line endings — convert: sed -i.bak 's/\r\$//' $(tildify "$DOTFILES_LOCAL_ENV") && rm $(tildify "$DOTFILES_LOCAL_ENV").bak"
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
     [[ $line =~ ^([^=]*)=(.*)$ ]] || die "$(tildify "$DOTFILES_LOCAL_ENV"):$n: expected NAME=value"
     k=${BASH_REMATCH[1]}

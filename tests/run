@@ -57,14 +57,18 @@ for t in "$dir"/*.test.sh; do
 done
 
 results=$(mktemp -d "$tmp/dotfiles-results.XXXXXX")
-trap 'rm -rf "$results"' EXIT
+trap 'rm -rf "$results" "${marker:-}"' EXIT
 
-# repo_state — what git sees in the repository: tracked changes and every
-# file it does not track (ignored ones too), with their content hashes.
+# repo_state — the repository as git sees it (tracked changes, untracked and
+# ignored entries, a deleted file), plus every file written or touched since
+# the run began, anywhere in it: profile/ (your profile) and ignored
+# directories included. Not .git (git's own) nor coverage/ (kcov's report).
+root=$(cd -- "$dir/.." && pwd)
+marker=$(mktemp "${TMPDIR:-/tmp}/dotfiles-run-start.XXXXXX")
 repo_state() {
-  git -C "$dir/.." status --porcelain --ignored=matching --untracked-files=all 2>/dev/null \
-    | grep -v -e ' profile/' -e ' coverage/' || true
-  git -C "$dir/.." diff --no-ext-diff 2>/dev/null | git hash-object --stdin
+  git -C "$root" status --porcelain --ignored=matching --untracked-files=all 2>/dev/null || true
+  git -C "$root" diff --no-ext-diff 2>/dev/null | git hash-object --stdin
+  find "$root" \( -path "$root/.git" -o -path "$root/coverage" \) -prune -o -newer "$marker" -print 2>/dev/null
 }
 before=$(repo_state)
 

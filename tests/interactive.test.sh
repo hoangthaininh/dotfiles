@@ -20,7 +20,8 @@ wait_for() { local out; zpty -r -m z out "*$1*" >/dev/null; }
 step() {
   print -u2 "step: $1"
   zpty -w -n z "$2"
-  wait_for "$3"
+  # A shell that exited makes zpty -r return at once: that is a failure.
+  wait_for "$3" || { print -u2 "no match for '$3' (the shell has gone?)"; exit 1; }
   print "ok $1"
 }
 step ready $'print -r -- ready-$((40+2))\r' 'ready-42'
@@ -40,7 +41,7 @@ step secret-recall $'print -r -- tok\e[A\r' 'token=abc2'
 step secret-file $'print -r -- H$(grep -c token=abc ~/.zsh_history)-$((0))\r' 'H0-0'
 step plain-file $'print -r -- P$(grep -c \'bet[a]-\' ~/.zsh_history)-$((0))\r' 'P1-0' # [a]: not matching itself
 # The tp alias opens tmux-project's help (no tmux needed).
-step tp-alias $'tp --help | head -1; print -r -- T$((6*7))\r' 'T42'
+step tp-alias $'tp --help | grep -q \'^tmux-project\' && print -r -- T$((6*7))\r' 'T42' # T42 only from tp's own help
 zpty -d z
 ZSH
 out=$(timeout 60 zsh -f "$drv" 2>"$T_ROOT/steps") || fail "interactive shell stopped at $(tail -n1 "$T_ROOT/steps"); passed: $(grep -c '^ok' <<<"$out")"

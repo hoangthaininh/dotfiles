@@ -10,40 +10,47 @@ source "$(dirname -- "$0")/helpers.sh"
 
 # One rule per index: the pattern (bash ERE), why it is not portable, what to use.
 PATS=(
-  'stat -c'
-  'date -d'
+  'stat (-[a-zA-Z]*c|--format|--printf)'
+  'date (-[a-zA-Z]*d|--date)'
   'getent '
   '(^|[^[:alnum:]_-])flock([^[:alnum:]_-]|$)'
   'sha256sum'
-  'sort -V'
+  'sort (-[a-zA-Z]*V|--version-sort)'
   'find .*-printf'
-  'readlink -m'
-  'sed -i([^.]|$)'
-  'paste -s' # special: the call must end with the operand -
+  'readlink -[a-zA-Z]*[em]'
+  'sed (-[a-zA-Z]*i|--in-place)([^.a-zA-Z]|$)'
+  '(^|[^[:alnum:]_-])(cp|mv|ln) ([^|;&]* )?-[a-zA-Z]*T'
+  '(^|[^[:alnum:]_-])timeout '
+  'xargs (-[a-zA-Z]*r|--no-run-if-empty)'
+  'paste -s' # special: the call must end with the operand -, or name a file
 )
 WHYS=('GNU stat (BSD: stat -f)' 'GNU date (BSD: date -j -f)' 'not on macOS' 'util-linux only'
   'GNU coreutils (macOS: shasum -a 256)' 'GNU sort' 'GNU find' 'GNU readlink'
-  'GNU sed (BSD needs a suffix)' 'BSD paste needs a file operand')
+  'GNU sed (BSD needs a suffix)' 'GNU cp/mv/ln (-T)' 'GNU coreutils (not on macOS)' 'GNU xargs'
+  'BSD paste needs a file operand')
 # shellcheck disable=SC2016  # literal code, shown to the reader
 USES=('file_mode, file_owner' 'epoch_format' 'login_shell' 'lock_fd' 'sha256_stdin, or git hash-object'
   'version_gt, version_ge, version_max' 'find … | sed' '(cd -- "$d" && pwd -P)'
-  'sed -i.bak, or a temporary file' 'paste -sd X -')
+  'sed -i.bak, or a temporary file' 'copy_exact, move_into_place' 'a bounded wait in bash (wait -n)'
+  'a guard on the input' 'paste -sd X -')
 
 # scan <file...> — print "file:line: why — use instead" for every violation.
 scan() {
-  local f n line i code seg
+  local f n line i code seg q
   for f; do
     n=0
     while IFS= read -r line || [[ -n $line ]]; do
       n=$((n + 1))
       [[ $line =~ ^[[:space:]]*(#|$) ]] && continue # a comment explains; it is not code
-      code=${line%%[[:space:]]#*}                   # nor is a trailing one
+      code=${line%%[[:space:]]#*}                   # nor is a trailing one…
+      q=${code//[!\'\"]/}
+      ((${#q} % 2 == 0)) || code=$line # …unless that # is inside quotes
       for i in "${!PATS[@]}"; do
         [[ $code =~ ${PATS[i]} ]] || continue
         if [[ ${PATS[i]} == 'paste -s' ]]; then
           [[ $code =~ (paste -s[^|\)]*) ]] # the call, up to a pipe or a closing parenthesis
           seg=${BASH_REMATCH[1]%"${BASH_REMATCH[1]##*[! ]}"}
-          [[ $seg == *' -' ]] && continue
+          [[ $seg == *' -' || ${seg##* } != -* && ${seg% *} == *' -d'?* ]] && continue # - or a file
         fi
         echo "${f#"$REPO"/}:$n: ${WHYS[i]} — use ${USES[i]}"
       done
@@ -64,6 +71,9 @@ find . -printf '%f\n'
 p=$(readlink -m x)
 sed -i 's/a/b/' f
 l=$(printf 'a\nb\n' | paste -sd,)
+cp -P -p -T -- a b
+timeout 5 true
+xargs -r echo <f
 EOF
 assert_eq "$(scan "$fx" | wc -l)" "${#PATS[@]}" "the scanner catches each forbidden form once"
 cat >"$fx" <<'EOF'
@@ -72,7 +82,11 @@ sed -i.bak 's/a/b/' f
 l=$(printf 'a\nb\n' | paste -sd, -)
 x=$(printf '%s\n' a b | paste -sd' ' -)
 # sort -V in a comment is fine
+p=$(paste -s -d, file)
 EOF
+# A " #" inside quotes does not hide the code after it.
+printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
+assert_eq "$(scan "$fx.2" | wc -l)" 1 "a # in quotes does not end the code"
 assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
 mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' \

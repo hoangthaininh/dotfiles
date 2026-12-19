@@ -319,6 +319,12 @@ temporary directory: no sudo, no systemd, not your $HOME or your keys.
 | `Alt-Up` | Pane above (no prefix) |
 | `Alt-Down` | Pane below (no prefix) |
 | `F12` | Suspend this tmux: keys go to a tmux inside (F12 again resumes) |
+| `while suspended: F12` | Resume this tmux |
+| `copy mode: v` | Start a selection |
+| `copy mode: Ctrl-v` | Rectangle selection on/off |
+| `copy mode: y` | Copy to the clipboard, leave copy mode |
+| `copy mode: Escape` | Leave copy mode |
+| `copy mode: MouseDragEnd1Pane` | Mouse selection: copy to the clipboard |
 
 ### zsh
 

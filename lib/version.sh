@@ -11,7 +11,7 @@ dotfiles_version() {
 # count as 0 (3.6 = 3.6.0). Returns 2 when either is not such a version.
 # Pure bash, no `sort -V`: the same on every system (ADR 0039).
 version_gt() {
-  local i x y re='^[0-9]+(\.[0-9]+)*$'
+  local i x y re='^[0-9]{1,18}(\.[0-9]{1,18})*$' # 18 digits: bash's 64-bit arithmetic
   local -a a b
   [[ ${1#v} =~ $re && ${2#v} =~ $re ]] || return 2 # the whole string, before any field
   IFS=. read -ra a <<<"${1#v}"

@@ -48,6 +48,7 @@ _dotfiles_node_spec_file() {
 
 _dotfiles_node_auto() {
   emulate -L zsh
+  local REPLY # the helpers' result; the caller's $REPLY stays untouched
   local f spec bin
   local -a lines
   if _dotfiles_node_spec_file; then

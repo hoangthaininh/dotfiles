@@ -44,6 +44,16 @@ wait "$holder"
   lock_fd shared 9 1
 ) || fail "a free lock was not taken"
 
+# --- the install lock fails closed: only "no flock at all" runs unlocked -------------------
+fk=$(t_tmpdir)
+printf '#!/bin/sh\nexit 65\n' >"$fk/flock" # e.g. a bad descriptor; 71: no locks on this file system
+chmod +x "$fk/flock"
+out=$(PATH="$fk:$PATH" "$REPO/install" --dry-run 2>&1) && fail "install ran without its lock (flock exit 65)"
+assert_contains "$out" "cannot lock" "a lock that cannot be taken stops the run"
+version_gt 1 9223372036854775808 && fail "a field beyond 64-bit arithmetic was compared"
+rc=0 && version_gt 1 9223372036854775808 || rc=$?
+assert_eq "$rc" 2 "a field beyond 18 digits is not a version"
+
 # --- versions: numeric, not string order; the same on every system -------------------------
 version_gt v2.0.10 v2.0.9 || fail "2.0.10 > 2.0.9"
 version_gt 3.6 3.5.9 || fail "3.6 > 3.5.9"

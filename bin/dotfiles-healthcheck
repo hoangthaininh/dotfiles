@@ -19,7 +19,25 @@ mkdir -p "$STATE"
 
 # Reachability of the forge the online checks talk to (host/port; tests override).
 PROBE=${HEALTHCHECK_PROBE:-github.com/22}
-online() { timeout 5 bash -c "exec 3<>/dev/tcp/$PROBE" 2>/dev/null; }
+# online — can a TCP connection to $PROBE open within 5 s? In bash alone
+# (no timeout(1), which macOS lacks; ADR 0039), and nothing left running.
+online() {
+  local probe timer rc=0
+  bash -c "exec 3<>/dev/tcp/$PROBE" 2>/dev/null &
+  probe=$!
+  sleep 5 &
+  timer=$!
+  wait -n "$probe" "$timer" || true
+  if kill -0 "$probe" 2>/dev/null; then
+    kill "$probe" 2>/dev/null
+    rc=1
+  else
+    wait "$probe" || rc=1
+  fi
+  kill "$timer" 2>/dev/null || true
+  wait "$probe" "$timer" 2>/dev/null || true
+  return "$rc"
+}
 
 # A user service may start without the session bus in its environment; the
 # bus socket's location is fixed, so notifications still find the desktop.

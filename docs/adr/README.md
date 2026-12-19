@@ -43,6 +43,7 @@
 | [0039](0039-portability-seams.md) | Portability seams for macOS | Accepted |
 | [0040](0040-profile-shell-code.md) | Your shell, tmux and git aliases in your profile | Accepted |
 | [0041](0041-dotfiles-update.md) | `dotfiles update`: only to a verified release | Accepted |
+| [0042](0042-portability-seams-corrections.md) | Portability seams: what the first audit missed | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

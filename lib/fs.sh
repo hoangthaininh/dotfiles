@@ -55,7 +55,7 @@ backup() {
     [[ ! -L $d ]] || die "backup: $(tildify "$d") is a symlink — refusing to write through it"
     [[ -d $d ]] || mkdir "$d"
   done
-  cp -P -p -T -- "$p" "$dest"
+  copy_exact "$p" "$dest"
   log_info "backup         $(tildify "$p") -> $(tildify "$dest")"
 }
 
@@ -94,7 +94,7 @@ link() {
   # -T: a dst that is a link to a directory is replaced, not written into.
   tmp=$(mktemp -u "$(dirname "$dst")/.dotfiles.XXXXXX")
   ln -s -- "$src" "$tmp"
-  mv -f -T -- "$tmp" "$dst"
+  move_into_place "$tmp" "$dst"
 }
 
 # put_file <src> <dst> <mode> — make <dst> a REGULAR file with <src>'s content.
@@ -117,7 +117,7 @@ put_file() {
     die "could not write $(tildify "$dst")"
   fi
   backup "$dst"
-  mv -f -T -- "$tmp" "$dst" # -T: never into a directory a symlink dst points to
+  move_into_place "$tmp" "$dst"
 }
 
 # put_file_if_missing <src> <dst> <mode> — create once, never overwrite
@@ -188,9 +188,9 @@ restore_item() {
   _applying || return 0
   mkdir -p "$(dirname "$dst")"
   tmp=$(mktemp -u "$(dirname "$dst")/.dotfiles.XXXXXX")
-  cp -P -p -T -- "$src" "$tmp"
+  copy_exact "$src" "$tmp"
   backup "$dst"
-  mv -f -T -- "$tmp" "$dst"
+  move_into_place "$tmp" "$dst"
 }
 
 # dotfiles_lock <exclusive|shared> — one writer (install, restore) at a time;
@@ -201,9 +201,16 @@ dotfiles_lock() {
   mkdir -p "${f%/*}"
   exec {DOTFILES_LOCK_FD}>>"$f"
   lock_fd "$1" "$DOTFILES_LOCK_FD" "${DOTFILES_LOCK_WAIT:-60}" || rc=$?
-  # 2: no locking tool on this system (util-linux's flock missing) — the run
-  # goes on unlocked, as before; lib/platform.sh is where a system gets one.
-  ((rc != 1)) || die "another ./install or ./restore is running (lock: $(tildify "$f"))"
+  case $rc in
+    0) ;;
+    1) die "another ./install or ./restore is running (lock: $(tildify "$f"))" ;;
+    # No locking tool on this system (util-linux's flock missing): said, and
+    # the run goes on; lib/platform.sh is where a system gets one.
+    2) log_warn "no locking tool on this system: running without the lock ($(tildify "$f"))" ;;
+    # Anything else (a file system without locks, a bad descriptor): no run
+    # without the lock, which keeps two runs from writing $HOME at once.
+    *) die "cannot lock $(tildify "$f") (lock exit $rc): is \$HOME on a file system without locks?" ;;
+  esac
 }
 
 # prune_backups — keep the newest DOTFILES_BACKUP_KEEP (default 20) run dirs.

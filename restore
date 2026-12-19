@@ -41,7 +41,8 @@ while (($#)); do
       for d in "$ROOT"/*/; do
         [[ -d $d ]] || continue
         printf '%s  (%s files)\n' "$(basename "$d")" "$(find "$d" \( -type f -o -type l \) | wc -l)"
-        find "$d" \( -type f -o -type l \) | sed "s|^$d/|    ~/|" | sort
+        d=${d%/}
+        find "$d" \( -type f -o -type l \) | while IFS= read -r p; do printf '    ~/%s\n' "${p#"$d"/}"; done | sort
       done
       exit 0
       ;;

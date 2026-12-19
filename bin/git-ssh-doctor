@@ -133,6 +133,7 @@ check_environment() {
   printf 'Match tagged x\n' >"$TMP/tag.conf"
   ok "OpenSSH supports Tag / Match tagged ($(ssh -V 2>&1 | cut -d, -f1))" ssh -F "$TMP/tag.conf" -G localhost
   gv=$(git version | awk '{print $3}')
+  gv=${gv%%[!0-9.]*} gv=${gv%.} # 2.45.0.rc1, 2.47.0.123.gabcdef: the release part
   ok "git >= 2.36 ($gv)" vge "$gv" 2.36
 
   # Ubuntu enables several agents that race to set SSH_AUTH_SOCK (ADR 0008).

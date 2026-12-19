@@ -23,8 +23,8 @@ notes=$(tm list-keys -N)
 for want in "Split side by side, in this directory" "Open or switch to a project (tmux-project)" "Suspend this tmux"; do
   assert_contains "$notes" "$want" "prefix ? explains: $want"
 done
-unnoted=$(grep -E '^[[:space:]]*bind(-key)? ' "$REPO/tmux/tmux.conf" | grep -v -- '-N ' | grep -vE ' -T (copy-mode-vi|off) ' || true)
-assert_eq "$unnoted" "" "every prefix/root binding in tmux.conf has a note (-N)"
+unnoted=$(grep -E '^[[:space:]]*bind(-key)? ' "$REPO/tmux/tmux.conf" | grep -v -- '^bind -N "' || true)
+assert_eq "$unnoted" "" "every binding in tmux.conf is 'bind -N \"note\" …' (prefix ? and the reference list it)"
 assert_eq "$(tm show -g update-environment | grep -c WAYLAND_DISPLAY)" "1" "reload must not duplicate update-environment"
 assert_eq "$(tm show -gv prefix) $(tm show -gv prefix2)" "C-Space C-b" "prefix"
 assert_eq "$(tm show -gwv mode-keys)" "vi" "copy mode keys"

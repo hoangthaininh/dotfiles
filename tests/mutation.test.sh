@@ -41,7 +41,7 @@ tmux: no truecolor|tmux/tmux.conf|no RGB terminal feature|/"xterm\*:RGB"/d
 tmux: split loses directory|tmux/tmux.conf|prefix - does not open in the current directory|s,^\(bind -N "[^"]*" - split-window -v\) -c "#{pane_current_path}",\1,
 tmux: prefix changed|tmux/tmux.conf|prefix is 'C-a'|s/^set -g prefix C-Space$/set -g prefix C-a/
 tmux: config error|tmux/tmux.conf|do not load cleanly|$a set -g no-such-option 1
-tmux: no F12 nesting|tmux/tmux.conf|no F12 nesting toggle|/^bind -T off F12/d
+tmux: no F12 nesting|tmux/tmux.conf|no F12 nesting toggle|/^bind -N "[^"]*" -T off F12/d
 identity: gh account not recorded|identity/module.sh|dotfiles.github here is|/dotfiles.github "$github"$/d
 gh: wrapper ignores the directory|bin/gh-identity|gh in a repo here:|s/--get dotfiles.github 2>/--get dotfiles.nosuchkey 2>/
 gh: no identity outside a repo|bin/gh-identity|gh outside a repo here:|s/^    row=$(lookup)$/    row=/

@@ -15,8 +15,8 @@ check: lint lint-docs test ## Lint (code, docs) + all tests (the merge gate)
 check-fast: lint lint-docs test-fast ## Lint + every test but the slow ones (the pre-push loop)
 
 # Bash: shellcheck + shfmt. Zsh (*.zsh): neither supports it; `zsh -n` parses them.
-BASH_FILES = shfmt -f . | grep -v -e '^\.git/' -e '\.zsh$$' | sort
-ZSH_FILES = find . \( -name '*.zsh' -o -path './zsh/config/completions/_*' \) -not -path './.git/*' | sort
+BASH_FILES = shfmt -f . | grep -v -e '^\.git/' -e '^profile/' -e '\.zsh$$' | sort # profile/: your profile, its own repository
+ZSH_FILES = find . \( -name '*.zsh' -o -path './zsh/config/completions/_*' \) -not -path './.git/*' -not -path './profile/*' | sort
 
 lint: ## shellcheck + shfmt (bash), zsh -n (zsh); fails if a tool is missing
 	@command -v shellcheck >/dev/null || { echo "shellcheck missing: sudo apt install -y shellcheck"; exit 1; }

@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `./install` and `./restore` went on without their lock when it failed for a reason other than another run (a file system without locks), so two runs could write `$HOME` at once (regression in 0.2.6). Any such failure stops the run; only a system without a locking tool runs unlocked, and says so.
+- `./restore --list` printed absolute paths instead of `~/…` (regression in 0.2.6).
+- The fix that `local.env` suggests for Windows line endings printed `\&\&`, so the pasted command failed and left copies of the file behind.
+- `./doctor` failed git's version check for a version with a suffix (`2.45.0.rc1`) (regression in 0.2.6).
+
 ### Added
 
 - `docs/reference.md` lists every key, tmux and zsh, generated from the configuration itself: tmux's binding notes and a `key:` comment on each zsh binding. A test refuses a binding without one.

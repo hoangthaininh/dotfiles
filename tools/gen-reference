@@ -80,25 +80,37 @@ cat <<'MD'
 |---|---|
 MD
 while IFS= read -r line; do
-  [[ $line =~ ^bind\ -N\ \"([^\"]*)\"\ (.*)$ ]] || continue
+  [[ $line =~ ^[[:space:]]*bind ]] || continue
+  # One form only, so that nothing is skipped unseen: bind -N "note" [-r] [-n | -T table] key …
+  [[ $line =~ ^bind\ -N\ \"([^\"\\]*)\"\ (.*)$ ]] || {
+    echo "gen-reference: tmux.conf: cannot read: $line" >&2
+    exit 1
+  }
   note=${BASH_REMATCH[1]}
   read -ra t <<<"${BASH_REMATCH[2]}"
-  pre=prefix i=0
+  table=prefix i=0
   while [[ ${t[i]} == -[rnT] ]]; do # bind's own options; a key may be "-" itself
     case ${t[i]} in
-      -n) pre='' ;;
+      -n) table=root ;;
       -T)
         i=$((i + 1))
-        [[ ${t[i]} == root ]] && pre=''
+        table=${t[i]}
         ;;
       *) ;;
     esac
     i=$((i + 1))
   done
-  key=${t[i]}
+  key=$(tmux_key "${t[i]}")
   [[ $key == \'*\' ]] && key=${key:1:${#key}-2}
+  case $table in
+    prefix) key="prefix $key" ;;
+    root) ;;
+    copy-mode-vi) key="copy mode: $key" ;;
+    off) key="while suspended: $key" ;;
+    *) key="$table: $key" ;;
+  esac
   # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
-  printf '| `%s` | %s |\n' "$(cell "${pre:+$pre }$(tmux_key "$key")")" "$(cell "$note")"
+  printf '| `%s` | %s |\n' "$(cell "$key")" "$(cell "$note")"
 done <tmux/tmux.conf
 
 cat <<'MD'
@@ -111,6 +123,10 @@ MD
 for f in zsh/config/rc.d/*.zsh; do
   sed -n 's/.*# key: //p' "$f"
 done | while IFS= read -r line; do
+  [[ $line == *' — '* ]] || {
+    echo "gen-reference: zsh: a key: comment needs '<keys> — <what>': $line" >&2
+    exit 1
+  }
   # shellcheck disable=SC2016  # literal backquotes: Markdown code spans
   printf '| `%s` | %s |\n' "$(cell "${line%% — *}")" "$(cell "${line#* — }")"
 done
