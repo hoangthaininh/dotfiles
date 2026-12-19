@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-19
+
 ### Fixed
 
 - `./install` and `./restore` went on without their lock when it failed for a reason other than another run (a file system without locks), so two runs could write `$HOME` at once (regression in 0.2.6). Any such failure stops the run; only a system without a locking tool runs unlocked, and says so.
@@ -147,7 +149,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.5...v0.2.6
