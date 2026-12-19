@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-19
+
 ### Fixed
 
 - `./doctor tmux` failed when `$TMPDIR` was long: its probe server's socket path went past the ~108 bytes a Unix socket allows. The socket is now named (`tmux -L`), in tmux's own short directory.
@@ -112,7 +114,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.2...v0.2.3
