@@ -17,7 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Upgrading
 
-- Run `dotfiles update --yes` (or `./install`): the old `~/.local/bin/git-ssh-doctor` and `age-env` links are removed. Replace them in your own scripts and aliases: `git-ssh-doctor` → `dotfiles doctor identity`, `age-env` → `dotfiles secrets`.
+- Run `dotfiles update --yes` (or `./install`): the old `~/.local/bin/git-ssh-doctor` and `age-env` links are removed, when they point to this engine's old scripts. A link left by an engine at another path stays: remove it by hand (`rm ~/.local/bin/git-ssh-doctor ~/.local/bin/age-env`, after checking they are links).
+- Replace the old names in your own scripts and aliases: `git-ssh-doctor` → `dotfiles doctor identity`, `age-env` → `dotfiles secrets`. A script that reads the exit status: `dotfiles doctor identity` checks drift first, so drift alone now exits 1.
 
 ### Added
 

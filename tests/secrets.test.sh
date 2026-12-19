@@ -109,13 +109,4 @@ printf 'use_sops_env\n' >"$q/.envrc"
 (cd "$q" && direnv allow . 2>/dev/null)
 out=$(cd "$q" && PATH=$(dirname "$(command -v direnv)"):/usr/bin:/bin direnv exec . true 2>&1) || true
 assert_contains "$out" "sops is not installed" "a missing sops is named"
-# --- retired commands (ADR 0047): an old engine's links go, a user's own file stays ---
-t_home
-mkdir -p "$HOME/.local/bin"
-ln -s "$REPO/bin/git-ssh-doctor" "$HOME/.local/bin/git-ssh-doctor"                                 # as 0.2.x installed it
-printf '#!/bin/sh\necho mine\n' >"$HOME/.local/bin/age-env" && chmod +x "$HOME/.local/bin/age-env" # the user's own
-t_install >/dev/null 2>&1 || fail "install failed over the retired links"
-[[ ! -e $HOME/.local/bin/git-ssh-doctor && ! -L $HOME/.local/bin/git-ssh-doctor ]] || fail "the old git-ssh-doctor link was left behind"
-assert_eq "$("$HOME/.local/bin/age-env")" mine "a file of the user's own named age-env is left alone"
-out=$("$REPO/install" --check --no-systemd 2>&1) || fail "drift after retiring the links: $out"
 echo "secrets: ok"

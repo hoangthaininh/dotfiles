@@ -60,9 +60,14 @@ for f in log platform validate env profile version; do
 done
 
 # Scratch space for this run, removed on exit whatever happens.
-run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-cli.XXXXXX")
+caller_tmpdir=${TMPDIR:-/tmp}
+run_tmp=$(mktemp -d "$caller_tmpdir/dotfiles-cli.XXXXXX")
 trap 'rm -rf "$run_tmp"' EXIT
 export TMPDIR=$run_tmp
+# _child <command…> — an engine command run from here, with the caller's
+# TMPDIR: it makes its own scratch space, and a signal that ends this script
+# (whose EXIT trap removes run_tmp) cannot pull it from under the child.
+_child() { TMPDIR=$caller_tmpdir "$@"; }
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 die2() { # a usage error: exit 2
@@ -330,7 +335,7 @@ identity_add() {
   if [[ $email_in == local ]]; then
     _local_env_append "$(email_var "$id")" "$email"
   fi
-  if ! out=$(PROFILE_PATH=${PROFILE_PATH:-} "$DOTFILES/install" --dry-run identity 2>&1); then
+  if ! out=$(PROFILE_PATH=${PROFILE_PATH:-} _child "$DOTFILES/install" --dry-run identity 2>&1); then
     rm -f -- "$dst"
     printf '%s\n' "$out" >&2
     die "the engine refused this identity; nothing kept"
@@ -353,7 +358,7 @@ identity_add() {
     fi
   fi
 
-  ((install)) && "$DOTFILES/install" identity
+  ((install)) && _child "$DOTFILES/install" identity
 
   # Register the key with the GitHub account, for pushing and for Verified signatures.
   if [[ -n $github && -e $k.pub ]] && { ((register)) || { ((!YES)) && yes_no "Add the key to GitHub account $github (authentication + signing)?" y; }; }; then
@@ -446,7 +451,7 @@ identity_remove() {
   fi
   rm -f -- "$f"
   log_ok "removed $(tildify "$f")"
-  "$DOTFILES/install" identity
+  _child "$DOTFILES/install" identity
   echo "Left for you: remove the key from its accounts (GitHub → Settings → SSH and GPG keys) once nothing needs it." >&2
 }
 
@@ -528,8 +533,8 @@ update() {
   # The new engine's install and doctor (git replaced the files; this script
   # keeps reading its old copy, which it holds open). Not exec: this run's
   # temporary directory is removed on exit.
-  "$DOTFILES/install" || die "the engine is now $(dotfiles_version), but its install failed: fix what it says, then run ./install and ./doctor in $(tildify "$DOTFILES")"
-  "$DOTFILES/doctor"
+  _child "$DOTFILES/install" || die "the engine is now $(dotfiles_version), but its install failed: fix what it says, then run ./install and ./doctor in $(tildify "$DOTFILES")"
+  _child "$DOTFILES/doctor"
 }
 
 # _breaking_entries <rev> — how many **Breaking:** entries CHANGELOG.md has at <rev>.
@@ -550,7 +555,7 @@ case ${1:-} in
     cmd=$1
     shift
     rc=0
-    "$DOTFILES/$cmd" "$@" || rc=$?
+    _child "$DOTFILES/$cmd" "$@" || rc=$?
     exit "$rc"
     ;;
   version | --version) dotfiles_version ;;
@@ -568,7 +573,7 @@ case ${1:-} in
   secrets)
     shift
     rc=0
-    "$DOTFILES/secrets/age-env" "$@" || rc=$?
+    _child "$DOTFILES/secrets/age-env" "$@" || rc=$?
     exit "$rc"
     ;;
   -h | --help | help | "") usage ;;

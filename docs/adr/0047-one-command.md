@@ -30,8 +30,9 @@ Three commands for one engine, with names that say nothing about each other, lea
 
 ## Evidence
 
-- `tests/secrets.test.sh`:
-  - `dotfiles secrets` round-trips an encrypted file without leaving plaintext;
-  - `age-env` is no longer installed;
-  - an old `git-ssh-doctor` link is removed while a user's own `age-env` stays, with no drift afterwards. This test fails without `retire_link`.
+- `tests/one-command.test.sh` (needs neither age nor direnv):
+  - an old `git-ssh-doctor` link is drift until the next install, which removes it; a user's own `age-env` stays; no drift afterwards. It fails without `retire_link`.
+  - `dotfiles doctor` passes on the doctor's failure, and leaves no scratch directory.
+- `tests/secrets.test.sh`: `dotfiles secrets` round-trips an encrypted file without leaving plaintext, and `age-env` is no longer installed.
 - `tests/zsh.test.sh` checks the completions that remain.
+- The engine's commands run from `dotfiles` get the caller's `TMPDIR`. A signal that ends `dotfiles` (whose exit removes its own scratch directory) cannot take a running command's temporary files with it.

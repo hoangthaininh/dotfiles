@@ -40,7 +40,7 @@ Removing someone: delete their line, run `dotfiles secrets edit` (it re-encrypts
 ## Guarantees and limits
 
 - Decryption output goes straight to direnv's dotenv parser: values are data, never executed. A file that does not decrypt loads nothing.
-- `dotfiles secrets edit` keeps the plaintext only in `$XDG_RUNTIME_DIR` (memory, mode 700) while the editor runs, and refuses to run without it.
+- `dotfiles secrets edit` keeps the plaintext only in `$XDG_RUNTIME_DIR` (memory, mode 700) while the editor runs, and refuses to run without it. macOS has no `XDG_RUNTIME_DIR`, so on a Mac (experimental) `edit` refuses: `init` and `recipients` work, and `use_age_env` loads files edited elsewhere.
 - The variables are visible to every process started in that directory, as any environment variable is. Secrets that must not reach child processes need a different tool.
 - Losing `keys.txt` loses access to every file encrypted only to you: back it up, or add a second recipient.
 
