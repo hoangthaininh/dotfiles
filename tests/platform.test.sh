@@ -53,7 +53,7 @@ wait "$holder"
 fk=$(t_tmpdir)
 # The lock tool fails (65: e.g. a bad descriptor; 71: no locks on this file
 # system): flock on Linux, perl's flock(2) on macOS.
-for tool in flock perl; do
+for tool in flock perl; do # portability: tool names to stub, not calls
   printf '#!/bin/sh\nexit 65\n' >"$fk/$tool"
   chmod +x "$fk/$tool"
 done

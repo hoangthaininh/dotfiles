@@ -24,17 +24,18 @@ PATS=(
   '(^|[^[:alnum:]_-])timeout '
   '(^|[^[:alnum:]_-])nproc([^[:alnum:]_-]|$)'
   '(^|[^[:alnum:]_-])xargs( +-[a-zA-Z0-9]+)* +(-[a-zA-Z]*r|--no-run-if-empty)'
-  'paste -s' # special: the call must end with the operand -, or name a file
+  '(^|[^[:alnum:]_-])sed [^|]*\\[|]' # a GNU BRE alternation, \| (BSD sed has none: sed -E with |)
+  'paste -s'                         # special: the call must end with the operand -, or name a file
 )
 WHYS=('GNU stat (BSD: stat -f)' 'GNU date (BSD: date -j -f)' 'not on macOS' 'util-linux only'
   'GNU coreutils (macOS: shasum -a 256)' 'GNU sort' 'GNU find' 'GNU readlink'
-  'GNU sed (BSD needs a suffix)' 'GNU cp/mv/ln (-T)' 'GNU coreutils (not on macOS)' 'GNU coreutils (not on macOS)' 'GNU xargs'
+  'GNU sed (BSD needs a suffix)' 'GNU cp/mv/ln (-T)' 'GNU coreutils (not on macOS)' 'GNU coreutils (not on macOS)' 'GNU xargs' 'GNU sed (\| in a basic regex)'
   'BSD paste needs a file operand')
 # shellcheck disable=SC2016  # literal code, shown to the reader
 USES=('file_mode, file_owner' 'epoch_format' 'login_shell' 'lock_fd' 'sha256_stdin, or git hash-object'
   'version_gt, version_ge, version_max' 'find … | sed' '(cd -- "$d" && pwd -P)'
   'sed -i.bak, or a temporary file' 'copy_exact, move_into_place' 'a bounded wait in bash (wait -n)' 'getconf _NPROCESSORS_ONLN'
-  'a guard on the input' 'paste -sd X -')
+  'a guard on the input' 'sed -E with |' 'paste -sd X -')
 
 # scan <file...> — print "file:line: why — use instead" for every violation.
 scan() {
@@ -43,8 +44,9 @@ scan() {
     n=0
     while IFS= read -r line || [[ -n $line ]]; do
       n=$((n + 1))
-      [[ $line =~ ^[[:space:]]*(#|$) ]] && continue # a comment explains; it is not code
-      code=${line%%[[:space:]]#*}                   # nor is a trailing one…
+      [[ $line =~ ^[[:space:]]*(#|$) ]] && continue  # a comment explains; it is not code
+      [[ $line == *'# portability: '* ]] && continue # data, not a call: said on the line itself
+      code=${line%%[[:space:]]#*}                    # nor is a trailing one…
       q=${code//[!\'\"]/}
       ((${#q} % 2 == 0)) || code=$line # …unless that # is inside quotes
       for i in "${!PATS[@]}"; do
@@ -77,6 +79,7 @@ cp -P -p -T -- a b
 timeout 5 true
 n=$(nproc)
 xargs -r echo <f
+sed -n 's/\(a\|b\)//p' f
 EOF
 assert_eq "$(scan "$fx" | grep -c .)" "${#PATS[@]}" "the scanner catches each forbidden form once"
 cat >"$fx" <<'EOF'
@@ -98,6 +101,10 @@ assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
 mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \
   | grep -vx 'lib/platform.sh' | sed "s|^|$REPO/|")
+# And the tests the macOS job runs (Makefile ci-macos): they run on BSD tools too.
+mapfile -t mac < <(sed -n '/^ci-macos:/,/^$/s|^\t@tests/run ||p' "$REPO/Makefile")
+for t in ${mac[0]:-}; do [[ $t == portability ]] || files+=("$REPO/tests/$t.test.sh"); done # not this file: its fixtures are the forbidden forms
+((${#mac[@]})) || fail "no ci-macos test list found in the Makefile"
 ((${#files[@]} > 20)) || fail "the file list looks wrong: ${#files[@]} files"
 out=$(scan "${files[@]}")
 [[ -z $out ]] || fail "non-portable calls outside lib/platform.sh (ADR 0039):"$'\n'"$out"
