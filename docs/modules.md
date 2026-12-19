@@ -15,6 +15,8 @@ MODULE_DEPS=(apt-package ...)   # documented, never installed by ./install (no s
 # shellcheck disable=SC2034  # read by ./install --deps
 MODULE_DEPS_DESKTOP=(...)       # optional: packages only a graphical session uses (ADR 0038);
                                 # the module must still work without them
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(...)          # Homebrew's names for macOS (ADR 0043); () when macOS has them
 
 module_install() {              # required
   ...

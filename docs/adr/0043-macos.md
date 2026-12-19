@@ -27,7 +27,11 @@ Beyond the seams, macOS brings:
   - The darwin branches run on the macOS runner before they are merged (ADR 0039). Some paths are reasoned, not yet run, and are listed under Evidence.
 - **Milestones:**
   - P4.0: the seams' darwin branches and a macOS CI job.
-  - P4.1: a bootstrap that starts under bash 3.2, then Homebrew.
+  - P4.1: a bootstrap that starts under bash 3.2, then Homebrew. Done as follows:
+    - The first statement of `main` hands over to `_bash5`, written for bash 3.2. It checks macOS 15+ on Apple silicon and the Xcode command line tools, installs Homebrew and bash, and runs `main` again under bash 5.
+    - It does not download the script again: the copy is `declare -f`, bash's reconstruction of the functions it already parsed. A piped script cannot be read twice.
+    - Packages come from Homebrew (`MODULE_DEPS_BREW` per module); `--help` is text kept in the script.
+    - While the experiment only reads, the install step is a dry run.
   - P4.2: the modules (the Keychain, launchd, `pbcopy`, `path_helper`, case-insensitive identity directories, which get an ADR of their own).
   - P4.3: doctor and mutation tests on macOS.
   - P4.4: acceptance and documentation, then leave "experimental".

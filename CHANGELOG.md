@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- The bootstrap on macOS (experimental, with `DOTFILES_EXPERIMENTAL_MACOS=1`; ADR 0043). It starts under macOS's bash 3.2, checks for the Xcode command line tools, installs Homebrew and bash 5, and goes on under bash 5. Packages come from Homebrew; `./install --deps` prints Homebrew's names there. While the experiment only reads, its install step is a dry run.
+
 ## [0.2.10] - 2026-12-19
 
 ### Added

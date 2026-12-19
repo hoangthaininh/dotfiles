@@ -15,6 +15,9 @@ diff <(sed -n '/^# >>> allowed_signers$/,/^# <<< allowed_signers$/p' "$B" | grep
   <(grep -v '^#' "$REPO/.github/allowed_signers" | grep .) >/dev/null \
   || fail "the signers embedded in bootstrap differ from .github/allowed_signers"
 assert_contains "$("$B" --help)" "bash <(curl -fsSL" "help shows the one command"
+# --help prints text kept in the script (once restarted under bash 5 on macOS
+# the file is a copy without its header): it must be the header itself.
+assert_eq "$("$B" --help)" "$(awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "$B")" "--help is the header"
 
 # --- an engine to install: this tree, with a release tag signed by a test key ----------
 # The tree is copied BEFORE t_home: t_home ignores the system git config,

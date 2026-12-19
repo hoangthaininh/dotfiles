@@ -12,6 +12,8 @@
 MODULE_DESC="Secrets: age-encrypted .env files loaded by direnv, never written in plaintext"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(direnv age)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(direnv age)
 
 SECRETS_AGE_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/age
 

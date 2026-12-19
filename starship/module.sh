@@ -7,6 +7,8 @@
 MODULE_DESC="Starship prompt: any-font, theme-following, shows the repo's git identity"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(starship)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(starship)
 
 module_install() {
   link "$DOTFILES/starship/starship.toml" "$HOME/.config/starship.toml"

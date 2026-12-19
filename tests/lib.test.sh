@@ -150,6 +150,15 @@ want=$("$REPO/install" --list | sed -n 's/^ *deps: //p' | tr ' ' '\n' | grep -vx
 assert_eq "$("$REPO/install" --deps --headless)" "$want" "--deps --headless leaves out the desktop-only packages"
 assert_eq "$("$REPO/install" --deps --headless tmux)" "tmux" "--headless for named modules"
 if "$REPO/install" --headless >/dev/null 2>&1; then fail "--headless without --deps was accepted"; fi
+# Every module names its Homebrew packages too (macOS, ADR 0043), even none.
+for m in "$REPO"/*/module.sh; do
+  (
+    unset MODULE_DEPS_BREW
+    # shellcheck source=/dev/null
+    source "$m"
+    declare -p MODULE_DEPS_BREW >/dev/null 2>&1
+  ) || fail "${m#"$REPO"/} has no MODULE_DEPS_BREW"
+done
 if "$REPO/install" --headless --list >/dev/null 2>&1; then fail "--headless with --list was accepted"; fi
 list=$("$REPO/install" --list) || fail "--list failed"
 grep -q '^tmux ' <<<"$list" || fail "--list no longer lists the modules"

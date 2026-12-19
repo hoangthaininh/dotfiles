@@ -55,17 +55,25 @@ list_modules() {
 }
 
 # deps_of <module...> — the union of their MODULE_DEPS (and MODULE_DEPS_DESKTOP
-# unless --headless), sorted, on one line.
+# unless --headless), sorted, on one line. On macOS: MODULE_DEPS_BREW,
+# Homebrew's names (ADR 0043); a module without that list is an error.
 deps_of() {
   local m
   for m; do
     [[ -f $DOTFILES/$m/module.sh ]] || die "unknown module: $m (see --list)"
     (
       MODULE_DEPS_DESKTOP=()
+      unset MODULE_DEPS_BREW
       # shellcheck source=/dev/null
       source "$DOTFILES/$m/module.sh"
-      printf '%s\n' "${MODULE_DEPS[@]}"
-      ((headless)) || printf '%s\n' "${MODULE_DEPS_DESKTOP[@]}"
+      if [[ $_PLATFORM_OS == darwin ]]; then
+        # Declared, even empty (nothing to install): declare -p, not ${…+set}.
+        declare -p MODULE_DEPS_BREW >/dev/null 2>&1 || die "module $m has no MODULE_DEPS_BREW (Homebrew's package names)"
+        printf '%s\n' "${MODULE_DEPS_BREW[@]}"
+      else
+        printf '%s\n' "${MODULE_DEPS[@]}"
+        ((headless)) || printf '%s\n' "${MODULE_DEPS_DESKTOP[@]}"
+      fi
     )
   done | sed '/^$/d' | sort -u | paste -sd' ' - # sed, not grep: no packages is not an error
 }

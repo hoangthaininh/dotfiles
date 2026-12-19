@@ -10,6 +10,8 @@
 MODULE_DESC="Monthly ./doctor --online via a systemd user timer; desktop notification on problems"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(systemd)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=() # launchd and osascript: part of macOS
 # shellcheck disable=SC2034  # read by ./install --deps
 MODULE_DEPS_DESKTOP=(libnotify-bin) # notify-send; without a session, the journal only
 

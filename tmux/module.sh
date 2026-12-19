@@ -10,6 +10,8 @@
 MODULE_DESC="tmux: Ctrl-Space prefix, splits keep the directory, clipboard, F12 nesting, tmux-project"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(tmux)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(tmux) # the clipboard: pbcopy, part of macOS
 # shellcheck disable=SC2034  # read by ./install --deps
 MODULE_DEPS_DESKTOP=(wl-clipboard) # the desktop clipboard; without it, OSC 52
 

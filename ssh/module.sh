@@ -6,6 +6,8 @@
 MODULE_DESC="OpenSSH client: safe defaults, pinned forge host keys, hosts, gcr agent"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(openssh-client)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=() # macOS's own OpenSSH (ADR 0043)
 
 # Tag / Match tagged (identity routing, ADR 0003) need OpenSSH >= 9.4.
 _ssh_require_features() {

@@ -6,6 +6,8 @@
 MODULE_DESC="Git: defaults, SSH commit signing, fail-closed identity, delta as the pager"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(git git-delta)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(git-delta) # git: the Xcode command line tools
 
 module_install() {
   local local_cfg=$HOME/.gitconfig tmp

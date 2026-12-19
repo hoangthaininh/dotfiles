@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap — set up a new Ubuntu machine with dotfiles, in one command (ADR 0037):
+# bootstrap — set up a new machine with dotfiles, in one command (ADR 0037):
 #
 #   bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
 #
@@ -17,6 +17,9 @@
 #   --yes                ask nothing; whatever needs a person is listed at the end
 #   --dry-run            print the plan; change nothing
 #   --restart            forget which steps are done
+# Ubuntu; macOS 15+ on Apple silicon is an experiment (ADR 0043): set
+# DOTFILES_EXPERIMENTAL_MACOS=1; it starts under macOS's bash 3.2, installs
+# the Xcode command line tools' check, Homebrew and bash, then goes on.
 # Every step can be run again: after a failure, run the same command.
 # The release tag is verified against the signing keys embedded below.
 # Test hooks (environment; the test suite only, each announced when set):
@@ -27,8 +30,14 @@
 # short runs nothing. Its steps are inner functions run through `step`.
 # shellcheck disable=SC2329  # step functions are called through step(), by name
 main() {
+  # Before anything that needs bash 5: macOS's bash is 3.2 (ADR 0043).
+  if [[ ${BASH_VERSINFO[0]} -lt 5 ]]; then
+    _bash5 "$@"
+    return
+  fi
   set -euo pipefail
   shopt -s inherit_errexit
+  [[ -z ${BOOTSTRAP_RESTARTED:-} ]] || rm -f -- "$BOOTSTRAP_RESTARTED" # _bash5's copy of this script
 
   local REPO=${BOOTSTRAP_REPO:-https://github.com/hoangthaininh/dotfiles.git}
   local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0 machine=''
@@ -41,7 +50,39 @@ main() {
     printf '\033[31merror:\033[0m %s\n' "$*" >&2
     exit 1
   }
-  usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 && !/^# shellcheck / { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+  # The help, as text: once restarted under bash 5 (macOS), this file is no
+  # longer the one that holds the header. tests/bootstrap.test.sh keeps the
+  # two the same.
+  usage() {
+    cat <<'HELP'
+bootstrap — set up a new machine with dotfiles, in one command (ADR 0037):
+
+  bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
+
+Usage: bootstrap [options]
+  --profile REPO       your profile: owner/repo (private; cloned with gh)
+  --profile new        make a new profile with questions (dotfiles identity add)
+  --profile example    the fictional example profile, to try the engine
+  --dir PATH           where the engine goes (default: ~/.local/share/dotfiles)
+  --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
+  --register           add each identity's key to its GitHub account (with --yes)
+  --no-sudo            skip the package step (the packages are installed already)
+  --headless           a machine without a graphical session (a server): no
+                       desktop-only packages (default: detected; ADR 0038)
+  --desktop            the opposite, when detection is wrong
+  --yes                ask nothing; whatever needs a person is listed at the end
+  --dry-run            print the plan; change nothing
+  --restart            forget which steps are done
+Ubuntu; macOS 15+ on Apple silicon is an experiment (ADR 0043): set
+DOTFILES_EXPERIMENTAL_MACOS=1; it starts under macOS's bash 3.2, installs
+the Xcode command line tools' check, Homebrew and bash, then goes on.
+Every step can be run again: after a failure, run the same command.
+The release tag is verified against the signing keys embedded below.
+Test hooks (environment; the test suite only, each announced when set):
+BOOTSTRAP_REPO, BOOTSTRAP_ALLOWED_SIGNERS, BOOTSTRAP_DISPLAY_MANAGER,
+DOTFILES_ALLOW_ROOT.
+HELP
+  }
   ask_yn() { # ask_yn <question> — y/n on the terminal; "no" under --yes
     local a
     ((yes)) && return 1
@@ -100,16 +141,22 @@ main() {
   # over every link, and edits to the first would stop counting. Updating is
   # git pull + ./install, in that engine. (Its links: the dotfiles command, or
   # git-ssh-doctor for an engine older than the command.)
-  local link existing
+  local link existing want
   for link in "$HOME/.local/bin/dotfiles" "$HOME/.local/bin/git-ssh-doctor"; do
     [[ -L $link ]] || continue
     existing=$(readlink -f -- "$link") && existing=${existing%/bin/*}
-    [[ -n $existing && $existing != "$(readlink -m -- "$dir")" ]] || break
+    want=$dir
+    [[ ! -d $dir ]] || want=$(cd -- "$dir" && pwd -P) # readlink -m is GNU only
+    [[ -n $existing && $existing != "$want" ]] || break
     die "dotfiles is already installed on this machine, from $existing.
     To update it:   cd $existing && git pull --ff-only && ./install
     To re-run this: add --dir $existing"
   done
-  if [[ -r /etc/os-release ]]; then
+  if [[ $(uname -s) == Darwin ]]; then
+    [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] \
+      || die "macOS support is experimental (ADR 0043): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
+    info "macOS: experimental; the engine reads only for now (ADR 0043), so the install step is a dry run"
+  elif [[ -r /etc/os-release ]]; then
     # shellcheck source=/dev/null
     . /etc/os-release
     [[ ${ID:-} == ubuntu ]] || info "warning: tested on Ubuntu 26.04; this is ${PRETTY_NAME:-unknown}"
@@ -128,7 +175,9 @@ main() {
   # else (a server over SSH, a container) is headless. Only the package list
   # depends on it: the modules adapt by themselves at run time.
   local why="--$machine"
-  if [[ -z $machine ]]; then
+  if [[ -z $machine && $(uname -s) == Darwin ]]; then
+    machine=desktop why="macOS"
+  elif [[ -z $machine ]]; then
     local dm=${BOOTSTRAP_DISPLAY_MANAGER:-/etc/systemd/system/display-manager.service} # tests override
     if [[ -e $dm || -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
       machine=desktop why="detected; --headless if wrong"
@@ -148,12 +197,17 @@ main() {
 
   # --- 1. packages (the only sudo) ---------------------------------------------------
   packages_base() {
+    if [[ $(uname -s) == Darwin ]]; then
+      brew install --quiet gh jq >/dev/null # git and make: the Xcode command line tools
+      return
+    fi
     sudo apt-get update -qq
     sudo apt-get install -y -qq git gh ca-certificates curl make jq >/dev/null
   }
   if ((sudo)); then step packages-base "Packages: git, gh" packages_base; else info "packages: skipped (--no-sudo)"; fi
 
   # --- 2. the engine, at a verified release ------------------------------------------
+
   # The keys allowed to sign release tags — a copy of .github/allowed_signers
   # (tests/bootstrap.test.sh fails if the two differ). They are the trust anchor:
   # a release signed by no key here is not run. They are part of the code, not
@@ -180,7 +234,8 @@ SIGNERS
       return 0
     fi
     # Exact release names only: a name like v0.0.9x must not be a candidate.
-    tag=${version:-$(git -C "$dir" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)}
+    # git's own version order: the same on every system (sort -V is GNU only).
+    tag=${version:-$(git -C "$dir" tag -l --sort=version:refname 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n1)}
     [[ -n $tag ]] || die "no release found in $REPO (use --version main for the edge)"
     # Kept with the bootstrap's state (no temporary file left by a failure).
     mkdir -p "$state"
@@ -220,7 +275,7 @@ SIGNERS
       deps=$("$dir/install" --deps)
     fi
     # shellcheck disable=SC2086  # one package per word
-    sudo apt-get install -y -qq $deps >/dev/null
+    if [[ $(uname -s) == Darwin ]]; then brew install --quiet $deps >/dev/null; else sudo apt-get install -y -qq $deps >/dev/null; fi
   }
   if ((sudo)); then step packages-modules "Packages the modules use" packages_modules; fi
 
@@ -287,6 +342,12 @@ SIGNERS
   ((dry)) || keys_step
 
   install_step() {
+    if [[ $(uname -s) == Darwin ]]; then
+      # The macOS experiment only reads until its modules are ported (ADR 0043).
+      "$dir/install" --dry-run </dev/null
+      manual+=("macOS: ./install for real once the modules are ported (docs/adr/0043-macos.md)")
+      return
+    fi
     if ((yes)); then "$dir/install" </dev/null; else "$dir/install" </dev/tty; fi
   }
   step install "Install (./install)" install_step
@@ -309,7 +370,11 @@ SIGNERS
 
   shell_step() {
     local sh
-    sh=$(getent passwd "$(id -un)" | cut -d: -f7)
+    if [[ $(uname -s) == Darwin ]]; then
+      sh=$(dscacheutil -q user -a name "$(id -un)" | sed -n 's/^shell: //p' | head -n 1)
+    else
+      sh=$(getent passwd "$(id -un)" | cut -d: -f7) # portability: the Linux branch
+    fi
     [[ ${sh##*/} != zsh ]] || return 0
     if ((yes)) || ! command -v chsh >/dev/null; then
       manual+=("make zsh your login shell: chsh -s /usr/bin/zsh")
@@ -328,6 +393,65 @@ SIGNERS
   local m
   for m in "${manual[@]}"; do info "left for you: $m"; done
   return 0
+}
+
+# _bash5 [args] — written for bash 3.2 (no mapfile, ${x,,}, declare -A, local -n):
+# on macOS,
+# make bash 5 available and run main again with it. The script came from a
+# pipe (bash <(curl …)) and cannot be read twice, so the copy is bash's own
+# reconstruction of these functions (declare -f), not a second download.
+_bash5() {
+  local a dry=0 yes=0 brew=/opt/homebrew/bin/brew bash5 ver copy
+  for a in "$@"; do
+    case $a in
+      --dry-run) dry=1 ;;
+      --yes) yes=1 ;;
+      *) ;;
+    esac
+  done
+  if [[ "$(uname -s)" != Darwin ]]; then
+    echo "bootstrap: bash 5 or later is needed; this is bash $BASH_VERSION" >&2
+    exit 1
+  fi
+  if [[ "${DOTFILES_EXPERIMENTAL_MACOS:-}" != 1 ]]; then
+    echo "bootstrap: macOS support is experimental (ADR 0043): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1" >&2
+    exit 1
+  fi
+  ver=$(sw_vers -productVersion)
+  if [[ "${ver%%.*}" -lt 15 ]] || [[ "$(uname -m)" != arm64 ]]; then
+    echo "bootstrap: macOS 15 or later on Apple silicon is needed; this is macOS $ver on $(uname -m)" >&2
+    exit 1
+  fi
+  if ! xcode-select -p >/dev/null 2>&1; then
+    if [[ "$dry" = 1 ]]; then echo "    would install: the Xcode command line tools" >&2; else
+      xcode-select --install 2>/dev/null || true
+      echo "bootstrap: install the Xcode command line tools in the window that opened, then run this command again" >&2
+      exit 1
+    fi
+  fi
+  if [[ ! -x "$brew" ]]; then
+    if [[ "$dry" = 1 ]]; then
+      echo "    would install: Homebrew, then bash; nothing more can be shown without them" >&2
+      exit 0
+    fi
+    echo "==> Homebrew (it asks for your password)" >&2
+    # Homebrew's own installer, over TLS from its repository (threat model).
+    if [[ "$yes" = 1 ]]; then NONINTERACTIVE=1 && export NONINTERACTIVE; fi
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || exit 1
+  fi
+  bash5=$("$brew" --prefix)/bin/bash
+  if [[ ! -x "$bash5" ]]; then
+    if [[ "$dry" = 1 ]]; then
+      echo "    would install: bash 5 (Homebrew); nothing more can be shown without it" >&2
+      exit 0
+    fi
+    "$brew" install --quiet bash >/dev/null || exit 1
+  fi
+  PATH=$("$brew" --prefix)/bin:$PATH && export PATH
+  copy=$(mktemp "${TMPDIR:-/tmp}/dotfiles-bootstrap.XXXXXX") || exit 1
+  { printf '#!%s\n' "$bash5" && declare -f && printf 'main "$@"\n'; } >"$copy" || exit 1
+  BOOTSTRAP_RESTARTED=$copy && export BOOTSTRAP_RESTARTED
+  exec "$bash5" "$copy" "$@"
 }
 
 main "$@"

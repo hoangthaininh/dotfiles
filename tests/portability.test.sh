@@ -2,8 +2,8 @@
 # Portability seams (ADR 0039): engine code calls lib/platform.sh (or a form
 # that is the same on GNU and BSD) instead of a tool whose flags differ between
 # Linux and macOS. Outside lib/platform.sh none of these may appear.
-# Not scanned: bootstrap (it runs before the engine exists, on a bare system:
-# its own start is Phase 4's), tools/ and .github/ (maintainers' Linux CI),
+# The bootstrap is scanned too: it runs on macOS (ADR 0043). Not scanned:
+# tools/ and .github/ (maintainers' Linux CI),
 # the tests themselves. The harness (tests/run, tests/helpers.sh) IS scanned:
 # it runs on macOS too (ADR 0043).
 # shellcheck source=helpers.sh
@@ -45,8 +45,9 @@ scan() {
     while IFS= read -r line || [[ -n $line ]]; do
       n=$((n + 1))
       [[ $line =~ ^[[:space:]]*(#|$) ]] && continue # a comment explains; it is not code
-      # Data, not a call, said on the line itself: tests only, never engine code.
-      [[ $f == */tests/*.test.sh && $line == *'# portability: '* ]] && continue
+      # Said on the line itself (data, or the other system's branch): in tests
+      # and the standalone bootstrap only, never in engine code.
+      [[ ($f == */tests/*.test.sh || $f == */bootstrap) && $line == *'# portability: '* ]] && continue
       code=${line%%[[:space:]]#*} # nor is a trailing one…
       q=${code//[!\'\"]/}
       ((${#q} % 2 == 0)) || code=$line # …unless that # is inside quotes
@@ -106,7 +107,7 @@ printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
 assert_eq "$(scan "$fx.2" | grep -c .)" 1 "a # in quotes does not end the code"
 assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
-mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \
+mapfile -t files < <(cd "$REPO" && git ls-files bootstrap install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \
   | grep -vx 'lib/platform.sh' | sed "s|^|$REPO/|")
 # And the tests the macOS job runs (Makefile ci-macos): they run on BSD tools too.
 mapfile -t mac < <(sed -n '/^ci-macos:/,/^$/s|^\t@tests/run ||p' "$REPO/Makefile")

@@ -13,6 +13,8 @@
 MODULE_DESC="Zsh: layered config, lazy nvm, fzf/zoxide/direnv/eza/bat, deferred ZLE plugins"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(zsh zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd-find)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(zsh-autosuggestions zsh-syntax-highlighting fzf zoxide direnv eza bat fd) # zsh: macOS's own
 
 ZSH_BLOCK_BEGIN='# >>> dotfiles: managed block, edit the repo instead (./install zsh) >>>'
 ZSH_BLOCK_END='# <<< dotfiles <<<'

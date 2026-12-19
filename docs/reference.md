@@ -66,7 +66,7 @@ drift until the next ./install.
 Sets up a new machine in one command (attached to every release).
 
 ```text
-bootstrap — set up a new Ubuntu machine with dotfiles, in one command (ADR 0037):
+bootstrap — set up a new machine with dotfiles, in one command (ADR 0037):
 
   bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/download/bootstrap)
 
@@ -84,6 +84,9 @@ Usage: bootstrap [options]
   --yes                ask nothing; whatever needs a person is listed at the end
   --dry-run            print the plan; change nothing
   --restart            forget which steps are done
+Ubuntu; macOS 15+ on Apple silicon is an experiment (ADR 0043): set
+DOTFILES_EXPERIMENTAL_MACOS=1; it starts under macOS's bash 3.2, installs
+the Xcode command line tools' check, Homebrew and bash, then goes on.
 Every step can be run again: after a failure, run the same command.
 The release tag is verified against the signing keys embedded below.
 Test hooks (environment; the test suite only, each announced when set):

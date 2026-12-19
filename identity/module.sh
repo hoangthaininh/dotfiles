@@ -14,6 +14,8 @@
 MODULE_DESC="Per-directory identities: email, SSH key route, signing key, allowed signers"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(git openssh-client gh) # gh: optional, see bin/gh-identity
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(gh) # git: the Xcode command line tools; ssh: macOS's own
 
 # id -> registry file, from every profile layer (lib/profile.sh, ADR 0026);
 # filled by _identity_load. PINNED_SRC: the merged pinned host keys.

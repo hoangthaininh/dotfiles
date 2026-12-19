@@ -15,6 +15,8 @@
 MODULE_DESC="AI agents (Claude Code, Codex): machine-wide rules, secrets denied, settings merged"
 # shellcheck disable=SC2034  # read by ./install --list
 MODULE_DEPS=(jq)
+# shellcheck disable=SC2034  # read by ./install --deps on macOS
+MODULE_DEPS_BREW=(jq)
 
 AGENTS_BLOCK_BEGIN='<!-- >>> dotfiles: managed block, edit the dotfiles repo instead (./install agents) >>> -->'
 AGENTS_BLOCK_END='<!-- <<< dotfiles <<< -->'
