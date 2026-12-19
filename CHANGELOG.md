@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-20
+
 ### Fixed
 
 - Two identity directories that differ only in case are refused: on macOS they are one directory, and a profile is shared between machines (ADR 0045).
@@ -184,7 +186,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.12...HEAD
+[0.2.12]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.8...v0.2.9
