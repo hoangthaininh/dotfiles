@@ -154,6 +154,56 @@ t_ssh_host() {
 # t_install — run the installer from $REPO (tests never touch systemd).
 t_install() { "$REPO/install" --no-systemd; }
 
+# t_fake_managers <state dir> — fake `systemctl --user` and `launchctl`, first
+# on PATH, with their state in <state dir>: the service paths that --no-systemd
+# skips run, and the real user manager / launchd are never touched.
+# systemctl: enabled/<unit>, active/<unit>, reload/<unit>, env, gcr (the
+# gcr-ssh-agent.socket is installed); every call in <dir>/log.
+# launchctl: loaded (bootstrap makes it, bootout removes it); calls in
+# <dir>/launchctl.log.
+t_fake_managers() {
+  local S=$1 fake
+  fake=$(t_tmpdir)
+  cat >"$fake/systemctl" <<'EOF'
+#!/usr/bin/env bash
+# A fake `systemctl --user` with state in $FAKE_SD: enabled/<unit>, active/<unit>,
+# reload/<unit>, env, gcr (gcr-ssh-agent.socket installed). Every call is logged.
+S=$FAKE_SD
+[[ $1 == --user ]] && shift
+echo "$*" >>"$S/log"
+mkdir -p "$S/enabled" "$S/active" "$S/reload"
+case $1 in
+  cat) [[ $2 == gcr-ssh-agent.socket && -e $S/gcr ]] ;;
+  is-enabled) cat "$S/enabled/$2" 2>/dev/null || { echo disabled; exit 1; } ;;
+  is-active) if [[ -e $S/active/$2 ]]; then echo active; else echo inactive; exit 3; fi ;;
+  disable) shift; [[ $1 == --now ]] && shift; for u; do echo disabled >"$S/enabled/$u"; rm -f "$S/active/$u"; done ;;
+  enable) shift; [[ $1 == --now ]] && shift; for u; do echo enabled >"$S/enabled/$u"; : >"$S/active/$u"; done ;;
+  mask) echo masked >"$S/enabled/$2"; rm -f "$S/active/$2" ;;
+  show-environment) cat "$S/env" 2>/dev/null; true ;;
+  set-environment) shift; for kv; do grep -v "^${kv%%=*}=" "$S/env" 2>/dev/null >"$S/env.new"; echo "$kv" >>"$S/env.new"; mv "$S/env.new" "$S/env"; done ;;
+  show)
+    case "$4 $5" in # show <unit> -p <property> --value
+      "NeedDaemonReload --value") cat "$S/reload/$2" 2>/dev/null || echo no ;;
+      "NextElapseUSecRealtime --value") echo "Mon 2027-01-04 10:00:00" ;;
+    esac ;;
+  daemon-reload) rm -f "$S"/reload/* ;;
+esac
+EOF
+  cat >"$fake/launchctl" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$FAKE_SD/launchctl.log"
+case "$1" in
+  print) [ -e "$FAKE_SD/loaded" ] ;;
+  bootstrap) : >"$FAKE_SD/loaded" ;;
+  bootout) rm -f "$FAKE_SD/loaded" ;;
+esac
+EOF
+  chmod +x "$fake/systemctl" "$fake/launchctl"
+  mkdir -p "$S/enabled" "$S/active" "$S/reload" "$S/run"
+  export PATH="$fake:$PATH" FAKE_SD=$S XDG_RUNTIME_DIR=$S/run
+  unset NO_SYSTEMD
+}
+
 # t_multi_account <repo-copy> — add identities that exercise every multi-account
 # path, on top of the real registry (personal = default, globex = tagged):
 #   acme          tagged, passphrase = optional; GitLab + a self-hosted forge (pinned with a throwaway

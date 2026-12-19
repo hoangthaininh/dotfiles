@@ -12,19 +12,12 @@ unset NO_SYSTEMD
 if [[ $_PLATFORM_OS == darwin ]]; then
   # macOS has no systemd: the healthcheck's LaunchAgent is loaded through
   # launchctl instead — a fake that logs, the real launchd is never touched.
-  fake=$(t_tmpdir)
-  cat >"$fake/launchctl" <<EOF
-#!/bin/sh
-echo "\$*" >>"$T_ROOT/launchctl"
-case "\$1" in print) [ -e "$T_ROOT/loaded" ] ;; bootstrap) touch "$T_ROOT/loaded" ;; esac
-EOF
-  chmod +x "$fake/launchctl"
-  export PATH="$fake:$PATH"
+  t_fake_managers "$(t_tmpdir)"
   out=$("$REPO/install" --dry-run 2>&1) || fail "dry run failed: $out"
   assert_contains "$out" "launchd: load dotfiles.healthcheck" "dry run: the LaunchAgent would be loaded"
-  [[ ! -e $T_ROOT/loaded ]] || fail "the dry run loaded the LaunchAgent"
+  [[ ! -e $FAKE_SD/loaded ]] || fail "the dry run loaded the LaunchAgent"
   "$REPO/install" >/dev/null 2>&1 || fail "install failed"
-  assert_contains "$(cat "$T_ROOT/launchctl")" "bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/dotfiles.healthcheck.plist" "install loads the LaunchAgent"
+  assert_contains "$(cat "$FAKE_SD/launchctl.log")" "bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/dotfiles.healthcheck.plist" "install loads the LaunchAgent"
   out=$("$REPO/install" --dry-run 2>&1)
   [[ $out != *"launchd: load"* ]] || fail "a second run would load the LaunchAgent again: $out"
   out=$("$REPO/doctor" healthcheck 2>&1) || fail "doctor failed: $out"
@@ -33,35 +26,7 @@ EOF
   exit 0
 fi
 S=$(t_tmpdir) # the fake manager's state
-fake=$(t_tmpdir)
-cat >"$fake/systemctl" <<'EOF'
-#!/usr/bin/env bash
-# A fake `systemctl --user` with state in $FAKE_SD: enabled/<unit>, active/<unit>,
-# reload/<unit>, env, gcr (gcr-ssh-agent.socket installed). Every call is logged.
-S=$FAKE_SD
-[[ $1 == --user ]] && shift
-echo "$*" >>"$S/log"
-mkdir -p "$S/enabled" "$S/active" "$S/reload"
-case $1 in
-  cat) [[ $2 == gcr-ssh-agent.socket && -e $S/gcr ]] ;;
-  is-enabled) cat "$S/enabled/$2" 2>/dev/null || { echo disabled; exit 1; } ;;
-  is-active) if [[ -e $S/active/$2 ]]; then echo active; else echo inactive; exit 3; fi ;;
-  disable) shift; [[ $1 == --now ]] && shift; for u; do echo disabled >"$S/enabled/$u"; rm -f "$S/active/$u"; done ;;
-  enable) shift; [[ $1 == --now ]] && shift; for u; do echo enabled >"$S/enabled/$u"; : >"$S/active/$u"; done ;;
-  mask) echo masked >"$S/enabled/$2"; rm -f "$S/active/$2" ;;
-  show-environment) cat "$S/env" 2>/dev/null; true ;;
-  set-environment) shift; for kv; do grep -v "^${kv%%=*}=" "$S/env" 2>/dev/null >"$S/env.new"; echo "$kv" >>"$S/env.new"; mv "$S/env.new" "$S/env"; done ;;
-  show)
-    case "$4 $5" in # show <unit> -p <property> --value
-      "NeedDaemonReload --value") cat "$S/reload/$2" 2>/dev/null || echo no ;;
-      "NextElapseUSecRealtime --value") echo "Mon 2027-01-04 10:00:00" ;;
-    esac ;;
-  daemon-reload) rm -f "$S"/reload/* ;;
-esac
-EOF
-chmod +x "$fake/systemctl"
-export PATH="$fake:$PATH" FAKE_SD=$S XDG_RUNTIME_DIR=$S/run
-mkdir -p "$S/enabled" "$S/run"
+t_fake_managers "$S"
 # A fresh Ubuntu desktop: gcr installed, the racing ssh-agent.socket enabled.
 : >"$S/gcr"
 echo enabled >"$S/enabled/ssh-agent.socket"

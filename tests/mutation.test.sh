@@ -51,6 +51,8 @@ gh: wrapper redirects gh auth|bin/gh-identity|gh auth is redirected|s/^    auth 
 [delta] git: add -p filter changes lines|git/delta.gitconfig|git add -p would refuse it|s/diffFilter = delta --color-only/diffFilter = delta/
 [linux] healthcheck: service runs a missing program|healthcheck/dotfiles-healthcheck.service.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
 [darwin] healthcheck: LaunchAgent runs a missing program|healthcheck/dotfiles-healthcheck.plist.tmpl|is not an executable|s|bin/dotfiles-healthcheck|bin/no-such-runner|
+[linux] healthcheck: timer never enabled|healthcheck/module.sh|timer not active|s|systemctl --user enable --now "$HC_UNIT.timer"|true|
+[darwin] healthcheck: LaunchAgent never loaded|healthcheck/module.sh|LaunchAgent not loaded|s|launchctl bootstrap "$domain" "$HC_PLIST"|true|
 [darwin] healthcheck: LaunchAgent without Homebrew|healthcheck/dotfiles-healthcheck.plist.tmpl|lacks /opt/homebrew/bin|s|:/opt/homebrew/bin:/opt/homebrew/sbin:|:|
 [darwin] ssh: keys not added to the agent|ssh/module.sh|ssh does not use the Keychain|s|^    AddKeysToAgent yes'$|    AddKeysToAgent no'|
 [darwin] healthcheck: LaunchAgent not a property list|healthcheck/dotfiles-healthcheck.plist.tmpl|is not a valid property list|s|</dict>|</dct>|
@@ -89,9 +91,12 @@ run_mutant() {
   how=$(
     t_home
     t_multi_account "$work"
-    if ! out=$(REPO=$work t_install 2>&1); then
+    # The service managers too (fakes): a timer or LaunchAgent the install
+    # leaves off must be caught, which --no-systemd would skip.
+    t_fake_managers "$(t_tmpdir)"
+    if ! out=$("$work/install" 2>&1); then
       grep -E 'error:' <<<"$out"
-    elif ! out=$("$work/doctor" --no-systemd 2>&1); then
+    elif ! out=$("$work/doctor" 2>&1); then
       grep -E '^ *FAIL |drift: ' <<<"$out"
     fi
   )
