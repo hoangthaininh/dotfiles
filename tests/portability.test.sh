@@ -11,19 +11,19 @@ source "$(dirname -- "$0")/helpers.sh"
 
 # One rule per index: the pattern (bash ERE), why it is not portable, what to use.
 PATS=(
-  'stat (-[a-zA-Z]*c|--format|--printf)'
-  'date (-[a-zA-Z]*d|--date)'
+  '(^|[^[:alnum:]_-])stat( +-[a-zA-Z]+)* +(-[a-zA-Z]*c|--format|--printf)'
+  '(^|[^[:alnum:]_-])date( +-[a-zA-Z]+)* +(-[a-zA-Z]*d|--date)'
   'getent '
   '(^|[^[:alnum:]_-])flock([^[:alnum:]_-]|$)'
   'sha256sum'
-  'sort (-[a-zA-Z]*V|--version-sort)'
+  '(^|[^[:alnum:]_-])sort( +-[a-zA-Z]+)* +(-[a-zA-Z]*V|--version-sort)'
   'find .*-printf'
-  'readlink -[a-zA-Z]*[em]'
-  'sed (-[a-zA-Z]*i|--in-place)([^.a-zA-Z]|$)'
+  '(^|[^[:alnum:]_-])readlink( +-[a-zA-Z]+)* +-[a-zA-Z]*[em]'
+  '(^|[^[:alnum:]_-])sed( +-[a-zA-Z]+)* +(-[a-zA-Z]*i|--in-place)([^.a-zA-Z]|$)'
   '(^|[^[:alnum:]_-])(cp|mv|ln) ([^|;&]* )?-[a-zA-Z]*T'
   '(^|[^[:alnum:]_-])timeout '
   '(^|[^[:alnum:]_-])nproc([^[:alnum:]_-]|$)'
-  'xargs (-[a-zA-Z]*r|--no-run-if-empty)'
+  '(^|[^[:alnum:]_-])xargs( +-[a-zA-Z0-9]+)* +(-[a-zA-Z]*r|--no-run-if-empty)'
   'paste -s' # special: the call must end with the operand -, or name a file
 )
 WHYS=('GNU stat (BSD: stat -f)' 'GNU date (BSD: date -j -f)' 'not on macOS' 'util-linux only'
@@ -87,6 +87,10 @@ x=$(printf '%s\n' a b | paste -sd' ' -)
 # sort -V in a comment is fine
 p=$(paste -s -d, file)
 EOF
+# A GNU option after another option is still found (stat -L -c hid in lib/env.sh).
+# shellcheck disable=SC2016  # literal code for the scanner
+printf '%s\n' 'o=$(stat -L -c %u f)' 'd=$(date -u -d @0)' 's=$(sort -u -V f)' 'r=$(readlink -n -e x)' 'sed -E -i "s/a/b/" f' >"$fx.3"
+assert_eq "$(scan "$fx.3" | grep -c .)" 5 "GNU options after other options"
 # A " #" inside quotes does not hide the code after it.
 printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
 assert_eq "$(scan "$fx.2" | grep -c .)" 1 "a # in quotes does not end the code"

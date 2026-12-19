@@ -1,4 +1,7 @@
 # shellcheck shell=bash
+# shellcheck source=platform.sh
+# Needs lib/platform.sh; loaded here when the caller has not.
+[[ $(type -t file_mode) == function ]] || source "${BASH_SOURCE[0]%/*}/platform.sh"
 # Machine-local data (emails, hostnames) lives OUTSIDE the repo, in a
 # NAME=value file that is parsed — never sourced — so it cannot run code.
 #
@@ -42,7 +45,7 @@ local_env_known_names() {
 load_local_env() {
   [[ -f $DOTFILES_LOCAL_ENV ]] || return 0
   local line k v n=0 owner mode known
-  owner=$(stat -L -c %u "$DOTFILES_LOCAL_ENV") mode=$(stat -L -c %a "$DOTFILES_LOCAL_ENV")
+  read -r owner mode < <(file_owner_mode "$DOTFILES_LOCAL_ENV") || true # missing → empty → refused below
   [[ $owner == "$EUID" ]] || die "$(tildify "$DOTFILES_LOCAL_ENV") is not owned by you (uid $owner)"
   ((8#$mode & 8#022)) && die "$(tildify "$DOTFILES_LOCAL_ENV") is writable by others (mode $mode) — chmod 600 $(tildify "$DOTFILES_LOCAL_ENV")"
   known=$(local_env_known_names) || exit 1

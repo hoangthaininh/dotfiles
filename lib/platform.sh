@@ -50,6 +50,15 @@ file_owner() {
   esac
 }
 
+# file_owner_mode <path> — "<uid> <mode>" of what a link at <path> leads to
+# (stat -L), e.g. "1000 600"; empty if missing.
+file_owner_mode() {
+  case $_PLATFORM_OS in
+    darwin) stat -L -f '%u %Lp' -- "$1" 2>/dev/null ;;
+    *) stat -L -c '%u %a' -- "$1" 2>/dev/null ;;
+  esac
+}
+
 # login_shell [user] — the user's login shell, from the account database.
 login_shell() {
   case $_PLATFORM_OS in

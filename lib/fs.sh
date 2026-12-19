@@ -65,7 +65,9 @@ ensure_dir() {
   _assert_in_home "$d"
   # A symlink to a directory (e.g. ~/Workspace on another disk) is a directory
   # here: check, and set, the mode of what it points to.
-  if [[ -d $d ]] && [[ -z $mode || $(stat -L -c %a "$d") == "$mode" ]]; then
+  local om
+  om=$(file_owner_mode "$d")
+  if [[ -d $d ]] && [[ -z $mode || ${om#* } == "$mode" ]]; then
     _record unchanged dir "$d"
     return 0
   fi
