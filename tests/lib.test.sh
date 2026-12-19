@@ -139,7 +139,7 @@ _local_env_append NEW_VAR v
 assert_eq "$(cat "$DOTFILES_LOCAL_ENV")" $'SSH_HOSTS=\nNEW_VAR=v' "append after a last line without newline"
 _local_env_append OTHER w
 assert_eq "$(tail -n1 "$DOTFILES_LOCAL_ENV")" "OTHER=w" "append after a normal last line"
-assert_eq "$(wc -l <"$DOTFILES_LOCAL_ENV")" 3 "no blank line added"
+assert_eq "$(grep -c "" "$DOTFILES_LOCAL_ENV")" 3 "no blank line added"
 
 # --- install --deps: the union of the deps --list shows, once each ---------
 deps=$("$REPO/install" --deps)
