@@ -11,7 +11,7 @@ make hooks          # pre-commit: privacy, secrets, doc links, lint
 make check          # must pass before you start, too
 ```
 
-The tests never touch your real `$HOME`: each one builds a throwaway home, and fails if it leaves a file or a process behind.
+The tests never touch your real `$HOME`: each one builds a throwaway home, and fails if it leaves a file or a process behind. A run also fails if the repository is not as it found it (a stray file, a socket, a changed tracked file).
 
 ## Workflow
 
@@ -31,6 +31,7 @@ The tests never touch your real `$HOME`: each one builds a throwaway home, and f
 | Shell lint and format | shellcheck (with the optional checks in `.shellcheckrc`), shfmt; `zsh -n` for zsh |
 | Docs | markdownlint (`.mdl-style.rb`), codespell, link and anchor check |
 | Behaviour | unit, end-to-end, idempotency, multi-account, profile, secrets, restore and report tests |
+| Interactive use | keys typed into a real zsh on a pseudo-terminal (`tests/interactive.test.sh`): history search, word deletion, Tab completion, the history filter |
 | Doctor checks | mutation tests: every invariant has a mutant that must die for its own reason |
 | Coverage | kcov, with a floor that only goes up |
 | Privacy and secrets | privacy test, gitleaks (staged changes and every commit) |

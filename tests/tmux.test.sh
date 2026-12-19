@@ -80,6 +80,28 @@ ln -s "$HOME/a" "$HOME/a-link"
 assert_eq "$(tp -d "$HOME/a-link/web")" "web" "a symlinked path reuses the directory's session"
 out=$(tp -d "$HOME/nope" 2>&1) && fail "a missing directory was accepted"
 assert_contains "$out" "not a directory: $HOME/nope" "missing directory message names it"
+# Both names taken by other directories: refused, with what to do instead.
+mkdir -p "$HOME/c/b/web"
+tmux new-session -d -s c-web -c "$HOME" 'sleep 300' # someone else's session named like the fallback
+mkdir -p "$HOME/c/web"
+out=$(tp -d "$HOME/c/web" 2>&1) && fail "a clash on both names was accepted"
+assert_contains "$out" "session 'c-web' belongs to $HOME — use: tmux new -s <name> -c $HOME/c/web" "a double clash names the owner and the way out"
+out=$(tp a b 2>&1) && fail "two directories were accepted"
+assert_contains "$out" "usage: tmux-project [-d] [dir]" "usage on a wrong call"
+# No directory and no fzf: the current directory (a terminal without the picker).
+mkdir -p "$HOME/here/proj"
+nofzf=$(t_tmpdir)
+for c in bash tmux basename dirname tr ls; do ln -s "$(command -v "$c")" "$nofzf/$c"; done
+assert_eq "$(cd "$HOME/here/proj" && PATH=$nofzf "$HOME/.local/bin/tmux-project" -d </dev/null)" "proj" "without fzf: the current directory"
+# Inside tmux it switches the client instead of nesting an attach.
+fk=$(t_tmpdir)
+real_tmux=$(command -v tmux)
+printf '#!/bin/sh\nif [ "$1" = switch-client ]; then echo "switch $*"; exit 0; fi\nexec %s "$@"\n' "$real_tmux" >"$fk/tmux"
+chmod +x "$fk/tmux"
+# $TMUX as tmux sets it (socket,pid,session): the client must reach the test's server.
+inside="$(tmux display -p '#{socket_path}'),0,0"
+out=$(TMUX=$inside PATH="$fk:$PATH" "$HOME/.local/bin/tmux-project" "$HOME/a/web" </dev/null 2>&1) || fail "switch inside tmux failed: $out"
+assert_eq "$out" "switch switch-client -t =web" "inside tmux: switch the client to the session"
 tmux kill-server
 
 # --- doctor with a long TMPDIR: its probe socket must not depend on it ------------------

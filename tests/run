@@ -59,6 +59,15 @@ done
 results=$(mktemp -d "$tmp/dotfiles-results.XXXXXX")
 trap 'rm -rf "$results"' EXIT
 
+# repo_state — what git sees in the repository: tracked changes and every
+# file it does not track (ignored ones too), with their content hashes.
+repo_state() {
+  git -C "$dir/.." status --porcelain --ignored=matching --untracked-files=all 2>/dev/null \
+    | grep -v -e ' profile/' -e ' coverage/' || true
+  git -C "$dir/.." diff --no-ext-diff 2>/dev/null | git hash-object --stdin
+}
+before=$(repo_state)
+
 # run_one <name> — run the test, then judge leaks; writes <name>.rc/.out/.time.
 run_one() {
   local name=$1 ttmp rc start out left pids
@@ -94,6 +103,14 @@ done
 wait
 
 pass=0 failed=()
+# The repository itself must be as the run found it (a socket, a stray file, a
+# rewritten tracked file): tests work in throwaway directories only.
+after=$(repo_state)
+if [[ $after != "$before" ]]; then
+  echo "LEAK: the run changed the repository:"
+  diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] /        /p'
+  failed+=(repository)
+fi
 for name in "${names[@]}"; do
   rc=$(cat "$results/$name.rc" 2>/dev/null || echo 1)
   if [[ $rc == 0 ]]; then
