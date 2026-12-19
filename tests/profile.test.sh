@@ -39,7 +39,7 @@ grep -q '^github.com ssh-ed25519 ' "$HOME/.ssh/known_hosts.pinned" || fail "the 
 grep -q 'HostName box.org.test' "$HOME/.ssh/config.d/40-orgbox.conf" || fail "the layer's host is not rendered"
 mkdir -p "$HOME/Workspace/clients/org/r" && git -C "$HOME/Workspace/clients/org/r" init -q
 assert_eq "$(git -C "$HOME/Workspace/clients/org/r" config user.email)" org@test.invalid "the org directory gets the org identity"
-ssh -F "$SSH_CONFIG" -G git.org.test </dev/null 2>/dev/null | grep -q '^stricthostkeychecking true$' || fail "the layer's forge is not pinned-only"
+grep -q '^stricthostkeychecking true$' < <(ssh -F "$SSH_CONFIG" -G git.org.test </dev/null 2>/dev/null) || fail "the layer's forge is not pinned-only"
 assert_contains "$(head -n1 "$HOME/.config/git/identity/org.gitconfig")" "from $org/identity/org.conf" "header names the layer file"
 
 # --- refusals -------------------------------------------------------------------

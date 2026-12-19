@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Fixed
+
+- Some checks (`./doctor tmux`, `./doctor zsh`, the ssh module's agent check, an identity's forge rule) piped a command into `grep -q`; under `pipefail` the command could be killed by the early exit and the check report a failure at random. Found by a newer shellcheck (SC2337) on the macOS CI job.
+
 ### Changed
 
 - macOS (15 or later, Apple silicon) is now an experiment, not a refusal (ADR 0043): the engine's system-specific parts have macOS versions, tested on a macOS CI runner, and `./install`, `./doctor` and `./restore` run there only with `DOTFILES_EXPERIMENTAL_MACOS=1`. Nothing is set up on a Mac yet; that comes with the next steps.

@@ -97,9 +97,9 @@ module_doctor() {
     done
     got=$(_tm show-options -sv escape-time)
     if ((got <= 20)); then pass "escape-time ${got} ms (editors get Esc at once)"; else fail "escape-time ${got} ms delays Esc in editors"; fi
-    if _tm show-options -s terminal-features | grep -q 'RGB'; then pass "truecolor (RGB) passes through"; else fail "no RGB terminal feature: colours degrade to 256"; fi
+    if grep -q 'RGB' < <(_tm show-options -s terminal-features); then pass "truecolor (RGB) passes through"; else fail "no RGB terminal feature: colours degrade to 256"; fi
     for k in c '|' - % '"'; do
-      if _tm list-keys -T prefix "$k" 2>/dev/null | grep -q 'pane_current_path'; then :; else
+      if grep -q 'pane_current_path' < <(_tm list-keys -T prefix "$k" 2>/dev/null); then :; else
         fail "prefix $k does not open in the current directory"
         k=bad
         break

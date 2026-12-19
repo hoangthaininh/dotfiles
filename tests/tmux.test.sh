@@ -29,7 +29,7 @@ assert_eq "$(tm show -g update-environment | grep -c WAYLAND_DISPLAY)" "1" "relo
 assert_eq "$(tm show -gv prefix) $(tm show -gv prefix2)" "C-Space C-b" "prefix"
 assert_eq "$(tm show -gwv mode-keys)" "vi" "copy mode keys"
 for k in c '|' - % '"'; do
-  tm list-keys -T prefix "$k" | grep -q 'pane_current_path' || fail "prefix $k does not keep the directory"
+  grep -q 'pane_current_path' < <(tm list-keys -T prefix "$k") || fail "prefix $k does not keep the directory"
 done
 
 # A split really opens in the pane's directory.

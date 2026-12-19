@@ -28,7 +28,7 @@ while IFS= read -r md; do
     if [[ ! -e $file ]]; then
       echo "docs: $md: missing file: $target" >&2
       bad=1
-    elif [[ -n $anchor && -f $file ]] && ! slugs "$file" | grep -qx -- "$anchor"; then
+    elif [[ -n $anchor && -f $file ]] && ! grep -qx -- "$anchor" < <(slugs "$file"); then
       echo "docs: $md: no heading for #$anchor in ${path:-$md}" >&2
       bad=1
     fi

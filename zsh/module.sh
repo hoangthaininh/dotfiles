@@ -128,7 +128,7 @@ module_doctor() {
   if [[ -z $(sort <<<"$out" | uniq -d) ]]; then pass "PATH has no duplicates (nested shell)"; else fail "duplicate PATH entries: $(sort <<<"$out" | uniq -d | tr '\n' ' ')"; fi
   # Local lines may prepend their own directories; ~/.local/bin must still
   # shadow the system ones.
-  if awk -v u="$HOME/.local/bin" '$0==u{print "ok";exit} $0~/^\/(usr\/(local\/)?)?s?bin$/{exit}' <<<"$out" | grep -q ok; then
+  if [[ $(awk -v u="$HOME/.local/bin" '$0==u{print "ok";exit} $0~/^\/(usr\/(local\/)?)?s?bin$/{exit}' <<<"$out") == ok ]]; then
     pass "~/.local/bin precedes the system directories in PATH"
   else
     fail "~/.local/bin does not precede /usr/bin in PATH"

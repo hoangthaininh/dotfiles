@@ -14,7 +14,7 @@ edited=$(cat "$HOME/.ssh/config")
 out=$(t_install 2>&1)
 run=$(sed -n 's/.*undo: \.\/restore \([0-9-]*\)).*/\1/p' <<<"$out" | sed 's/\x1b\[[0-9;]*m//g')
 [[ -n $run && -f $B/$run/.ssh/config ]] || fail "install did not name its backup run (got '$run')"
-"$REPO/restore" --list | grep -qx '    ~/\.ssh/config' || fail "--list does not show the backed-up file as ~/.ssh/config: $("$REPO/restore" --list)"
+grep -qx '    ~/\.ssh/config' < <("$REPO/restore" --list) || fail "--list does not show the backed-up file as ~/.ssh/config: $("$REPO/restore" --list)"
 
 "$REPO/restore" --dry-run "$run" >/dev/null 2>&1
 [[ $(cat "$HOME/.ssh/config") != "$edited" ]] || fail "restore --dry-run changed a file"

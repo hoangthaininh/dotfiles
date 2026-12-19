@@ -46,7 +46,7 @@ _ssh_agent() {
       ;;
   esac
   # Services and new sessions take SSH_AUTH_SOCK from the user manager.
-  if systemctl --user show-environment 2>/dev/null | grep -qxF "SSH_AUTH_SOCK=$sock"; then
+  if grep -qxF "SSH_AUTH_SOCK=$sock" < <(systemctl --user show-environment 2>/dev/null); then
     _record unchanged systemd "systemd --user: SSH_AUTH_SOCK=gcr"
   else
     _record changed systemd "systemd --user: set SSH_AUTH_SOCK=$sock"

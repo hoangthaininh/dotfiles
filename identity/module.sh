@@ -69,7 +69,7 @@ _identity_validate() {
     k=$(_reg "$f" github)
     if [[ -n $k ]]; then
       valid_github_login "$k" || die "identity '$id': github '$k' is not a valid GitHub login"
-      _reg_all "$f" forge | grep -qx github.com || die "identity '$id': github is set but github.com is not one of its forges"
+      grep -qx github.com < <(_reg_all "$f" forge) || die "identity '$id': github is set but github.com is not one of its forges"
     fi
     while IFS= read -r dir; do
       # shellcheck disable=SC2088  # matching a literal "~/" prefix on purpose

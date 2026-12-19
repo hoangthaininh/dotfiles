@@ -18,7 +18,7 @@ out=$(inst)
 assert_contains "$out" "predates dotfiles" "an existing ~/.zshrc must be flagged for review"
 grep -qx 'alias pre_existing=1' "$HOME/.zshrc" || fail "existing ~/.zshrc content was not kept"
 ls "$HOME"/.local/state/dotfiles/backup/*/.zshrc >/dev/null 2>&1 || fail "no backup of the original ~/.zshrc"
-head -n1 "$HOME/.zshrc" | grep -q '^# >>> dotfiles' || fail "block is not at the top of ~/.zshrc"
+grep -q '^# >>> dotfiles' < <(head -n1 "$HOME/.zshrc") || fail "block is not at the top of ~/.zshrc"
 
 echo 'export APPENDED_BY_INSTALLER=1' >>"$HOME/.zshrc"
 "$REPO/install" --no-systemd --check zsh >/dev/null 2>&1 || fail "a line appended below the block counts as drift"
@@ -29,7 +29,7 @@ assert_eq "$(zi 'print -r -- $APPENDED_BY_INSTALLER')" "1" "local lines must run
 { echo 'export PREPENDED=1' && cat "$HOME/.zshrc"; } >"$HOME/.zshrc.new" && mv "$HOME/.zshrc.new" "$HOME/.zshrc"
 if "$REPO/install" --no-systemd --check zsh >/dev/null 2>&1; then fail "block not on top was not reported as drift"; fi
 inst >/dev/null
-head -n1 "$HOME/.zshrc" | grep -q '^# >>> dotfiles' || fail "block was not moved back to the top"
+grep -q '^# >>> dotfiles' < <(head -n1 "$HOME/.zshrc") || fail "block was not moved back to the top"
 grep -qx 'export PREPENDED=1' "$HOME/.zshrc" || fail "the prepended line was lost"
 
 # A deleted end marker must stop the install, not swallow the local lines.

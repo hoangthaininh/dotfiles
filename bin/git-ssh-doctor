@@ -454,7 +454,7 @@ check_ssh_routes() {
 # ═══ Host keys ════════════════════════════════════════════════════════════
 check_host_keys() {
   local fg n
-  fp() { ssh-keygen -l -F "$1" -f "$PINNED" 2>/dev/null | grep -qF "$2"; }
+  fp() { grep -qF "$2" < <(ssh-keygen -l -F "$1" -f "$PINNED" 2>/dev/null); }
   sec "Host keys (pinned, no TOFU)"
   for fg in "${ALL_FORGES[@]}"; do
     n=$(ssh-keygen -F "$fg" -f "$PINNED" 2>/dev/null | grep -vc '^#')

@@ -32,9 +32,9 @@ assert_eq "$(probe "$HOME/src/acme/r")" "acme@test.invalid|ssh -P acme|input" "s
 assert_eq "$(probe "$W/clients/acme/r")" "acme@test.invalid|ssh -P acme|input" "first dir + extra git settings"
 
 # Self-hosted forge: routed by tag, host key only from the pinned file.
-ssh -F "$SSH_CONFIG" -G -P acme git.acme.test </dev/null 2>/dev/null | grep -q "^identityfile $HOME/.ssh/id_ed25519_acme$" \
+grep -q "^identityfile $HOME/.ssh/id_ed25519_acme$" < <(ssh -F "$SSH_CONFIG" -G -P acme git.acme.test </dev/null 2>/dev/null) \
   || fail "self-hosted forge not routed to the acme key"
-ssh -F "$SSH_CONFIG" -G git.acme.test </dev/null 2>/dev/null | grep -q '^stricthostkeychecking true$' \
+grep -q '^stricthostkeychecking true$' < <(ssh -F "$SSH_CONFIG" -G git.acme.test </dev/null 2>/dev/null) \
   || fail "self-hosted forge is not pinned-only"
 
 # --- the registry must refuse what would break an invariant ---

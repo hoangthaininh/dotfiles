@@ -52,7 +52,7 @@ assert_eq "$(jq -r '.permissions.deny | length' "$S")" "$(jq -r '.permissions.de
 assert_eq "$(jq -c .attribution "$S")" '{"commit":"","pr":""}' "the profile's attribution setting is merged"
 assert_eq "$(stat -c %a "$S")" 600 "settings.json is 600"
 for f in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do
-  head -n1 "$f" | grep -q 'dotfiles: managed block' || fail "$f does not start with the managed block"
+  grep -q 'dotfiles: managed block' < <(head -n1 "$f") || fail "$f does not start with the managed block"
   grep -q 'Machine-wide rules for AI agents' "$f" || fail "$f lacks the engine's rules"
   grep -q 'No AI attribution' "$f" || fail "$f lacks the profile layer's preferences"
 done
