@@ -29,14 +29,14 @@ _PLATFORM_OS=$(platform_os)
 platform_require() {
   case $_PLATFORM_OS in
     linux) return 0 ;;
-    darwin)
+    darwin) # darwin-only {
       [[ ${DOTFILES_EXPERIMENTAL_MACOS:-} == 1 ]] \
         || die "macOS support is experimental (docs/adr/0043-macos.md): to try it, set DOTFILES_EXPERIMENTAL_MACOS=1"
       # The modules are not ported yet: an identity directory on a disk that
       # ignores case could commit as the wrong identity (ADR 0043).
       [[ ${1:-write} == read ]] \
         || die "on macOS the experiment only reads for now (--dry-run, --check, ./doctor): the modules are not ported yet (docs/adr/0043-macos.md)"
-      ;;
+      ;; # darwin-only }
     *) die "unsupported system: $(uname -s) (supported: Linux; macOS experimental — docs/adr/0043-macos.md)" ;;
   esac
 }
@@ -44,24 +44,26 @@ platform_require() {
 # file_mode <path> — permission bits in octal, e.g. 600; empty if missing.
 file_mode() {
   case $_PLATFORM_OS in
-    darwin) _darwin_mode -f "$1" ;;
+    darwin) _darwin_mode -f "$1" ;; # darwin-only
     *) stat -c %a -- "$1" 2>/dev/null ;;
   esac
 }
 
 # _darwin_mode <-f|-Lf> <path> — like GNU %a: the special bits (setuid,
 # setgid, sticky; BSD %Mp) and the permissions (%Lp), no leading 0: 640, 2750.
+# darwin-only {
 _darwin_mode() {
   local m
   m=$(stat "$1" '%Mp%Lp' -- "$2" 2>/dev/null) || return 1
   m=${m#0}
   printf '%s\n' "${m:-0}"
 }
+# darwin-only }
 
 # file_owner <path> — numeric uid of the owner; empty if missing.
 file_owner() {
   case $_PLATFORM_OS in
-    darwin) stat -f %u -- "$1" 2>/dev/null ;;
+    darwin) stat -f %u -- "$1" 2>/dev/null ;; # darwin-only
     *) stat -c %u -- "$1" 2>/dev/null ;;
   esac
 }
@@ -70,11 +72,11 @@ file_owner() {
 # (stat -L), e.g. "1000 600"; empty if missing.
 file_owner_mode() {
   case $_PLATFORM_OS in
-    darwin)
+    darwin) # darwin-only {
       local u
       u=$(stat -L -f %u -- "$1" 2>/dev/null) || return 1
       printf '%s %s\n' "$u" "$(_darwin_mode -Lf "$1")"
-      ;;
+      ;; # darwin-only }
     *) stat -L -c '%u %a' -- "$1" 2>/dev/null ;;
   esac
 }
@@ -84,7 +86,7 @@ login_shell() {
   case $_PLATFORM_OS in
     # Directory services (local and network accounts), one "shell: …" line,
     # spaces and all.
-    darwin) dscacheutil -q user -a name "${1:-$(id -un)}" 2>/dev/null | sed -n 's/^shell: //p' | head -n 1 ;;
+    darwin) dscacheutil -q user -a name "${1:-$(id -un)}" 2>/dev/null | sed -n 's/^shell: //p' | head -n 1 ;; # darwin-only
     *) getent passwd "${1:-$(id -un)}" | cut -d: -f7 ;;
   esac
 }
@@ -92,7 +94,7 @@ login_shell() {
 # sha256_stdin — the SHA-256 of standard input, hex only.
 sha256_stdin() {
   case $_PLATFORM_OS in
-    darwin) shasum -a 256 | cut -d' ' -f1 ;;
+    darwin) shasum -a 256 | cut -d' ' -f1 ;; # darwin-only
     *) sha256sum | cut -d' ' -f1 ;;
   esac
 }
@@ -100,7 +102,7 @@ sha256_stdin() {
 # epoch_format <epoch> <strftime format> — e.g. epoch_format 0 '%Y-%m-%d'.
 epoch_format() {
   case $_PLATFORM_OS in
-    darwin) date -r "$1" "+$2" ;;
+    darwin) date -r "$1" "+$2" ;; # darwin-only
     *) date -d "@$1" "+$2" ;;
   esac
 }
@@ -112,7 +114,7 @@ lock_fd() {
   local flag=-x
   [[ $1 == shared ]] && flag=-s
   case $_PLATFORM_OS in
-    darwin)
+    darwin) # darwin-only {
       # No flock(1) on macOS; perl (part of macOS) takes the same lock,
       # flock(2), on the same open file: it stays held while this shell keeps
       # the descriptor open, after perl exits.
@@ -129,7 +131,7 @@ lock_fd() {
           select(undef, undef, undef, 0.1);
         }
         exit 1;' "$2" "$flag" "$3"
-      ;;
+      ;; # darwin-only }
     *)
       command -v flock >/dev/null || return 2
       flock "$flag" -w "$3" "$2"
@@ -141,7 +143,7 @@ lock_fd() {
 # and times, to exactly <dst>: never into a directory <dst> names.
 copy_exact() {
   case $_PLATFORM_OS in
-    darwin)
+    darwin) # darwin-only {
       # BSD cp has no -T: refuse a directory rather than copy into it. (A
       # dangling link at <dst> would be written through: callers pass a path
       # that does not exist yet.)
@@ -150,7 +152,7 @@ copy_exact() {
         return 1
       fi
       cp -P -p -- "$1" "$2"
-      ;;
+      ;; # darwin-only }
     *) cp -P -p -T -- "$1" "$2" ;;
   esac
 }
@@ -159,13 +161,13 @@ copy_exact() {
 # it; never into a directory that a link at <dst> points to.
 move_into_place() {
   case $_PLATFORM_OS in
-    darwin)
+    darwin)                           # darwin-only {
       if [[ -d $2 && ! -L $2 ]]; then # a real directory: never move into it
         echo "move_into_place: $2 is a directory; not moving $1 into it" >&2
         return 1
       fi
       mv -f -h -- "$1" "$2" # -h: a link at <dst> is replaced, not followed
-      ;;
+      ;;                    # darwin-only }
     *) mv -f -T -- "$1" "$2" ;;
   esac
 }
@@ -173,7 +175,7 @@ move_into_place() {
 # pkg_hint <package...> — the command that installs these packages here.
 pkg_hint() {
   case $_PLATFORM_OS in
-    darwin) printf 'brew install %s' "$*" ;;
+    darwin) printf 'brew install %s' "$*" ;; # darwin-only
     *) printf 'sudo apt install -y %s' "$*" ;;
   esac
 }

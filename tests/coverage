@@ -27,7 +27,10 @@ done
 rm -rf "$out"
 # kcov's tracing of child shells is noisy: keep it in a log, show it on failure.
 mkdir -p "$out"
-kcov --include-path="$repo" --exclude-path="$repo/tests,$repo/.git" "$out" "$repo/tests/run" "$@" >"$out/tests.log" 2>&1 || {
+# macOS-only code (marked "# darwin-only", tested on the macOS runner) cannot
+# run here: it is left out of this Linux figure rather than lowering a floor.
+kcov --include-path="$repo" --exclude-path="$repo/tests,$repo/.git" \
+  --exclude-line='# darwin-only' --exclude-region='# darwin-only {:# darwin-only }' "$out" "$repo/tests/run" "$@" >"$out/tests.log" 2>&1 || {
   grep -E '^(FAIL|--) ' "$out/tests.log" >&2 || tail -n 40 "$out/tests.log" >&2
   echo "coverage: the test suite failed under kcov (full log: ${out#"$repo"/}/tests.log)" >&2
   exit 1

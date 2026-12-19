@@ -37,7 +37,7 @@ Beyond the seams, macOS brings:
 
 - CI gains a macOS job, which `ci-ok` requires: a change that breaks the darwin branches cannot be merged.
 - Until a person has used it, macOS stays behind an explicit opt-in, and the documentation says so.
-- Coverage is measured on Linux only (kcov), as before.
+- Coverage is measured on Linux only (kcov), as before. Code that runs on macOS only is marked `# darwin-only` (a line) or `# darwin-only {` … `# darwin-only }` (a region), and is left out of that figure: it runs on the macOS runner instead. Without this, every darwin branch would lower the Linux figure, and floors are never lowered.
 - Lint runs on Linux only, with the distribution's fixed versions. On macOS, Homebrew's newer shfmt formats differently, so the same code would pass on one and fail on the other at each Homebrew update. The macOS job runs the tests that do not install modules, and more with each milestone.
 - The newer shellcheck still contributed: SC2337 (a pipe into `grep -q` under `pipefail` fails at random) found 16 such pipes. `make lint` now refuses the pattern itself, whatever shellcheck version runs it.
 
