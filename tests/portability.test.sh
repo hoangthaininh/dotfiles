@@ -4,7 +4,8 @@
 # Linux and macOS. Outside lib/platform.sh none of these may appear.
 # Not scanned: bootstrap (it runs before the engine exists, on a bare system:
 # its own start is Phase 4's), tools/ and .github/ (maintainers' Linux CI),
-# tests/.
+# the tests themselves. The harness (tests/run, tests/helpers.sh) IS scanned:
+# it runs on macOS too (ADR 0043).
 # shellcheck source=helpers.sh
 source "$(dirname -- "$0")/helpers.sh"
 
@@ -21,17 +22,18 @@ PATS=(
   'sed (-[a-zA-Z]*i|--in-place)([^.a-zA-Z]|$)'
   '(^|[^[:alnum:]_-])(cp|mv|ln) ([^|;&]* )?-[a-zA-Z]*T'
   '(^|[^[:alnum:]_-])timeout '
+  '(^|[^[:alnum:]_-])nproc([^[:alnum:]_-]|$)'
   'xargs (-[a-zA-Z]*r|--no-run-if-empty)'
   'paste -s' # special: the call must end with the operand -, or name a file
 )
 WHYS=('GNU stat (BSD: stat -f)' 'GNU date (BSD: date -j -f)' 'not on macOS' 'util-linux only'
   'GNU coreutils (macOS: shasum -a 256)' 'GNU sort' 'GNU find' 'GNU readlink'
-  'GNU sed (BSD needs a suffix)' 'GNU cp/mv/ln (-T)' 'GNU coreutils (not on macOS)' 'GNU xargs'
+  'GNU sed (BSD needs a suffix)' 'GNU cp/mv/ln (-T)' 'GNU coreutils (not on macOS)' 'GNU coreutils (not on macOS)' 'GNU xargs'
   'BSD paste needs a file operand')
 # shellcheck disable=SC2016  # literal code, shown to the reader
 USES=('file_mode, file_owner' 'epoch_format' 'login_shell' 'lock_fd' 'sha256_stdin, or git hash-object'
   'version_gt, version_ge, version_max' 'find … | sed' '(cd -- "$d" && pwd -P)'
-  'sed -i.bak, or a temporary file' 'copy_exact, move_into_place' 'a bounded wait in bash (wait -n)'
+  'sed -i.bak, or a temporary file' 'copy_exact, move_into_place' 'a bounded wait in bash (wait -n)' 'getconf _NPROCESSORS_ONLN'
   'a guard on the input' 'paste -sd X -')
 
 # scan <file...> — print "file:line: why — use instead" for every violation.
@@ -73,6 +75,7 @@ sed -i 's/a/b/' f
 l=$(printf 'a\nb\n' | paste -sd,)
 cp -P -p -T -- a b
 timeout 5 true
+n=$(nproc)
 xargs -r echo <f
 EOF
 assert_eq "$(scan "$fx" | wc -l)" "${#PATS[@]}" "the scanner catches each forbidden form once"
@@ -89,7 +92,7 @@ printf '%s\n' 'echo " #"; stat -c %a f' >"$fx.2"
 assert_eq "$(scan "$fx.2" | wc -l)" 1 "a # in quotes does not end the code"
 assert_eq "$(scan "$fx")" "" "portable forms and comments pass"
 
-mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' \
+mapfile -t files < <(cd "$REPO" && git ls-files install doctor restore 'lib/*.sh' '*/module.sh' 'bin/*' 'tmux/bin/*' 'secrets/*.sh' tests/run tests/helpers.sh \
   | grep -vx 'lib/platform.sh' | sed "s|^|$REPO/|")
 ((${#files[@]} > 20)) || fail "the file list looks wrong: ${#files[@]} files"
 out=$(scan "${files[@]}")

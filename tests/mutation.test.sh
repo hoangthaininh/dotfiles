@@ -92,7 +92,7 @@ run_mutant() {
   fi
 }
 
-jobs_max=${MUTATION_JOBS:-$(nproc)}
+jobs_max=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 # MUTATION_SHARD=k/n: only every n-th mutant, starting at the k-th (CI runs the
 # n shards side by side; together they are the whole list, each mutant once).
 shard=${MUTATION_SHARD:-1/1}

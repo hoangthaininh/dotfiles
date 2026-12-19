@@ -12,7 +12,7 @@ set -uo pipefail
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 tmp=${TMPDIR:-/tmp}
 SLOW=(mutation)
-jobs=${TEST_JOBS:-$(nproc)}
+jobs=${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)} # POSIX getconf: also on macOS (no nproc)
 fast=0
 filters=()
 while (($#)); do
@@ -96,7 +96,7 @@ run_one() {
     kill $pids 2>/dev/null
     rc=1
   fi
-  left=$(find "$ttmp" -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)
+  left=$(find "$ttmp" -mindepth 1 -maxdepth 1 2>/dev/null | sed 's|.*/||' | paste -sd' ' -)
   rm -rf "$ttmp"
   if [[ -n $left ]]; then
     out+=$'\n'"LEAK: temp files left behind: $left"
