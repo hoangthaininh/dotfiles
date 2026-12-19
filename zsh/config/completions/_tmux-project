@@ -1,0 +1,6 @@
+#compdef tmux-project tp
+# Completion for tmux-project (tmux module) and its alias tp.
+_arguments -s \
+  '-d[create the session if needed, print its name, do not attach]' \
+  '(- *)'{-h,--help}'[show the help]' \
+  '1:project directory:_directories'

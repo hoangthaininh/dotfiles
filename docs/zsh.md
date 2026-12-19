@@ -9,6 +9,7 @@ The `zsh` and `starship` modules: a fast interactive shell (budget: 150 ms to a 
 - [Migrate an existing ~/.zshrc](#migrate-an-existing-zshrc)
 - [Daily use](#daily-use)
 - [Node per directory](#node-per-directory)
+- [Completion](#completion)
 - [Change the configuration](#change-the-configuration)
 - [Performance](#performance)
 - [Prompt](#prompt)
@@ -109,6 +110,11 @@ The `nvm` command loads the first time it is called; everything else works witho
 A manual `nvm use 20` lasts until the next `cd`.
 
 Details and alternatives: [ADR 0015](adr/0015-node-version-per-directory.md).
+
+## Completion
+
+`dotfiles`, `tmux-project` (and `tp`) and `age-env` complete on Tab: commands, options, module names, installed identities and backup runs.
+The completion functions are in `zsh/config/completions/`; a new or updated one rebuilds the completion cache at the next shell.
 
 ## Change the configuration
 

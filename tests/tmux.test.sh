@@ -18,6 +18,13 @@ for i in 1 2; do
   out=$(tm source-file "$HOME/.config/tmux/tmux.conf" 2>&1) || fail "config load #$i: $out"
 done
 assert_eq "$(tm show -s terminal-features | grep -c RGB)" "1" "reload must not duplicate array entries"
+# prefix ? (tmux's list-keys -N) explains every binding the config adds.
+notes=$(tm list-keys -N)
+for want in "Split side by side, in this directory" "Open or switch to a project (tmux-project)" "Suspend this tmux"; do
+  assert_contains "$notes" "$want" "prefix ? explains: $want"
+done
+unnoted=$(grep -E '^bind ' "$REPO/tmux/tmux.conf" | grep -v -- '-N ' | grep -vE ' -T (copy-mode-vi|off) ' || true)
+assert_eq "$unnoted" "" "every prefix/root binding in tmux.conf has a note (-N)"
 assert_eq "$(tm show -g update-environment | grep -c WAYLAND_DISPLAY)" "1" "reload must not duplicate update-environment"
 assert_eq "$(tm show -gv prefix) $(tm show -gv prefix2)" "C-Space C-b" "prefix"
 assert_eq "$(tm show -gwv mode-keys)" "vi" "copy mode keys"

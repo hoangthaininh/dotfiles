@@ -100,6 +100,9 @@ dotfiles — one command for the engine (ADR 0036). Installed as ~/.local/bin/do
 
 Usage: dotfiles install|doctor|restore [args]   the engine's own commands
        dotfiles version                         the engine's version
+       dotfiles update [--dry-run] [--yes]      the engine to the latest VERIFIED release,
+                                                then ./install and ./doctor (--edge: main,
+                                                unreleased and unverified)
        dotfiles identity add [options]          create an identity, by questions or flags
        dotfiles identity list                   every identity, its directories, key, account
        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)

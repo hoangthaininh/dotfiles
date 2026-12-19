@@ -3,6 +3,9 @@
 #
 # Usage: dotfiles install|doctor|restore [args]   the engine's own commands
 #        dotfiles version                         the engine's version
+#        dotfiles update [--dry-run] [--yes]      the engine to the latest VERIFIED release,
+#                                                 then ./install and ./doctor (--edge: main,
+#                                                 unreleased and unverified)
 #        dotfiles identity add [options]          create an identity, by questions or flags
 #        dotfiles identity list                   every identity, its directories, key, account
 #        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
@@ -429,7 +432,75 @@ identity_remove() {
   echo "Left for you: remove the key from its accounts (GitHub → Settings → SSH and GPG keys) once nothing needs it." >&2
 }
 
+# --- update (ADR 0041) -------------------------------------------------------------
+# update [--dry-run] [--edge] [--yes] — fast-forward the engine to the latest
+# release whose tag a key in .github/allowed_signers signed (the keys of the
+# engine you run now: the same trust anchor as the bootstrap's), then install
+# and check. A development checkout (another branch, uncommitted changes,
+# commits that are in no release) is refused: git is the tool for it.
+update() {
+  local a dry=0 edge=0 cur target n breaking
+  local -a g=(git -C "$DOTFILES")
+  for a; do
+    case $a in
+      -n | --dry-run) dry=1 ;;
+      --edge) edge=1 ;;
+      --yes) YES=1 ;;
+      *) die2 "usage: dotfiles update [--dry-run] [--edge] [--yes]" ;;
+    esac
+  done
+  "${g[@]}" rev-parse --git-dir >/dev/null 2>&1 || die "$(tildify "$DOTFILES") is not a git clone: update it the way it was installed"
+  a=$("${g[@]}" symbolic-ref --short -q HEAD || echo "a detached HEAD")
+  [[ $a == main ]] || die "the engine is on $a, not main: a development checkout — update it with git"
+  [[ -z $("${g[@]}" status --porcelain --untracked-files=no) ]] \
+    || die "the engine has uncommitted changes: commit or stash them first ($(tildify "$DOTFILES"))"
+  cur=$(dotfiles_version)
+  log_step "Fetching releases ($("${g[@]}" remote get-url origin 2>/dev/null || echo origin))"
+  "${g[@]}" fetch --quiet --tags origin || die "could not fetch from origin"
+  if ((edge)); then
+    target=origin/main
+    log_warn "--edge: main is not a release, and is not verified"
+  else
+    target=$("${g[@]}" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | version_max)
+    [[ -n $target ]] || die "no release found on origin"
+    "${g[@]}" -c gpg.ssh.allowedSignersFile="$DOTFILES/.github/allowed_signers" verify-tag "$target" >/dev/null 2>&1 \
+      || die "release $target is NOT signed by a key in .github/allowed_signers — not updating"
+    log_info "$target: signature verified"
+  fi
+  if "${g[@]}" merge-base --is-ancestor "$target" HEAD; then
+    log_step "Already up to date: $cur"
+    return 0
+  fi
+  "${g[@]}" merge-base --is-ancestor HEAD "$target" \
+    || die "the engine ($cur) has commits that $target does not: a development checkout — update it with git"
+  n=$("${g[@]}" rev-list --count "HEAD..$target")
+  breaking=$("${g[@]}" diff HEAD "$target" -- CHANGELOG.md | grep -c '^+.*\*\*Breaking:\*\*' || true)
+  log_step "Update: $cur → $target ($n commits; what changed: CHANGELOG.md)"
+  if ((breaking)); then
+    log_warn "$breaking breaking change(s): read their Upgrading notes in CHANGELOG.md first"
+    if ((!dry)); then
+      if ((!YES)) && [[ ! -t 0 ]]; then die "breaking changes: read CHANGELOG.md, then run dotfiles update --yes"; fi
+      ((YES)) || yes_no "Update now?" n || die "not updated"
+    fi
+  fi
+  if ((dry)); then
+    log_step "Dry run: nothing changed"
+    return 0
+  fi
+  "${g[@]}" merge --quiet --ff-only "$target"
+  log_step "Engine: $(dotfiles_version)"
+  # The new engine's install and doctor (git replaced the files; this script
+  # keeps reading its old copy, which it holds open). Not exec: this run's
+  # temporary directory is removed on exit.
+  "$DOTFILES/install"
+  "$DOTFILES/doctor"
+}
+
 case ${1:-} in
+  update)
+    shift
+    update "$@"
+    ;;
   install | doctor | restore)
     cmd=$1
     shift

@@ -1,0 +1,90 @@
+#compdef dotfiles
+# Completion for `dotfiles` (bin/dotfiles). Modules are the engine's module
+# directories; identities are the ones installed (~/.config/git/identity).
+
+local engine=${commands[dotfiles]:A:h:h}
+local -a cmds modules ids runs
+cmds=(
+  'install:make $HOME match the engine (modules)'
+  'doctor:check this machine: drift, then every invariant'
+  'restore:put back what an install run replaced'
+  'update:the engine to the latest verified release'
+  'version:the engine version'
+  'identity:add, list, register or remove an identity'
+)
+modules=(${engine}/*/module.sh(N:h:t))
+ids=(${HOME}/.config/git/identity/*.gitconfig(N:t:r))
+
+if ((CURRENT == 2)); then
+  _describe -t commands 'dotfiles command' cmds
+  return
+fi
+
+local cmd=$words[2]
+shift words
+((CURRENT--))
+case $cmd in
+  install)
+    _arguments -s \
+      '(-n --dry-run --check)'{-n,--dry-run}'[show what would change; change nothing]' \
+      '(-n --dry-run --check)--check[exit 1 if anything would change (drift)]' \
+      '--no-systemd[do not touch systemd --user units]' \
+      '(-v --verbose)'{-v,--verbose}'[also list what is up to date]' \
+      '(- *)'{-l,--list}'[list modules and their packages]' \
+      '--deps[print the packages the modules need]' \
+      '--headless[with --deps: no desktop-only packages]' \
+      '(- *)--version[the engine version]' \
+      '*:module:(${modules})'
+    ;;
+  doctor)
+    _arguments -s \
+      '--sign[make and verify a signed commit per identity]' \
+      '--online[authenticate against the forges]' \
+      '--no-systemd[skip systemd --user checks]' \
+      '--json[one JSON report on stdout]' \
+      '(- *)--version[the engine version]' \
+      '*:module:(${modules})'
+    ;;
+  restore)
+    runs=(${HOME}/.local/state/dotfiles/backup/*(N/:t))
+    _arguments -s \
+      '(- *)--list[backup runs, newest last]' \
+      '(-n --dry-run)'{-n,--dry-run}'[show what would change]' \
+      '1:backup run:(${runs})'
+    ;;
+  update)
+    _arguments -s \
+      '(-n --dry-run)'{-n,--dry-run}'[show the plan; change nothing]' \
+      '--edge[main: unreleased, unverified]' \
+      '--yes[accept breaking changes]'
+    ;;
+  identity)
+    if ((CURRENT == 2)); then
+      local -a sub=(
+        'add:create an identity, by questions or flags'
+        'list:every identity, its directories, key and account'
+        'register:add its key to its GitHub account'
+        'remove:offboard it; old signatures stay verifiable'
+      )
+      _describe -t commands 'identity command' sub
+      return
+    fi
+    case $words[2] in
+      register) ((CURRENT == 3)) && _describe -t identities identity ids ;;
+      remove) _arguments '2:identity:(${ids})' '--yes[do not ask]' ;;
+      add)
+        _arguments -s \
+          '--name[what this identity is]:name:' '--id[the short id]:id:' \
+          '--dir[its directory]:directory:_directories' '*--forge[a forge host]:host:' \
+          '--github[the GitHub account]:login:' '*--org[an organisation]:org:' \
+          '--commit-name[the name in commits]:name:' '--email[the commit e-mail]:e-mail:' \
+          '--email-in[where the e-mail is kept]:place:(profile local)' \
+          '(--tagged)--default[the default identity]' '(--default)--tagged[not the default]' \
+          '--key[key file in ~/.ssh]:key:' '--passphrase-optional[allow an unencrypted key]' \
+          '--layer[the profile layer to write to]:layer:_directories' \
+          '--register[add the key to the GitHub account]' '--no-install[do not run ./install]' \
+          '--yes[ask nothing]' '--dry-run[print the identity file; change nothing]'
+        ;;
+    esac
+    ;;
+esac

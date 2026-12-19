@@ -90,7 +90,7 @@ if [[ " ${doctor_args[*]:-} " == *" --online "* ]]; then
   latest=$(git -C "$DOTFILES" ls-remote --tags --refs origin 'v[0-9]*' 2>/dev/null | sed 's|.*refs/tags/||' \
     | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | version_max)
   if [[ -n $latest && $current == v* ]] && semver_gt "$latest" "$current"; then
-    log_warn "update available: $latest (this is $current) — git pull --ff-only && ./install; see CHANGELOG.md"
+    log_warn "update available: $latest (this is $current) — dotfiles update; see CHANGELOG.md"
   elif [[ -n $latest ]]; then
     log_info "engine $current is the latest release"
   fi

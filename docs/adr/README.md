@@ -42,6 +42,7 @@
 | [0038](0038-headless-machines.md) | Headless machines: detect, do not configure | Accepted |
 | [0039](0039-portability-seams.md) | Portability seams for macOS | Accepted |
 | [0040](0040-profile-shell-code.md) | Your shell, tmux and git aliases in your profile | Accepted |
+| [0041](0041-dotfiles-update.md) | `dotfiles update`: only to a verified release | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

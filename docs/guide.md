@@ -198,7 +198,8 @@ Every change goes through `make check`; [conventions](conventions.md) has the de
 
 | When | Do |
 |---|---|
-| After `git pull` in the repo | `./install`, then `./doctor` |
+| A new release (`./doctor --online` says so) | `dotfiles update`: the latest verified release, then install and doctor ([ADR 0041](adr/0041-dotfiles-update.md)) |
+| After `git pull` in a development checkout | `./install`, then `./doctor` |
 | A desktop notification "dotfiles doctor: N FAIL…" | `./doctor` in the repo and follow its messages; the full report is `~/.local/state/dotfiles/healthcheck/last.log` ([healthcheck.md](healthcheck.md)) |
 | After installing or removing a package a module uses | `./install`: delta, the gh wrapper and the `fd`/`bat` names follow what is installed |
 | Rotating a key, a lost machine, leaving a client | [ssh-git.md § Operations](ssh-git.md#operations) |

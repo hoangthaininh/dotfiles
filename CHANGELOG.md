@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- `dotfiles update`: the engine to the latest release whose signature verifies, then `./install` and `./doctor` (ADR 0041). `--dry-run` shows the plan; a breaking release needs a confirmation (or `--yes`); a development checkout is refused; `--edge` takes `main`, unverified, and says so. `./doctor --online` points to it.
+- Tab completion for `dotfiles` (commands, options, modules, identities, backup runs), `tmux-project` / `tp` and `age-env`.
+- `prefix ?` in tmux explains every key the configuration adds.
+
 ## [0.2.7] - 2026-12-19
 
 ### Added

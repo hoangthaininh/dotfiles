@@ -38,7 +38,7 @@ identity not recorded for the prompt|identity/module.sh|(shown by the prompt)|/d
 zsh: STARSHIP_CONFIG override|zsh/config/rc.d/70-tools.zsh|zsh sets STARSHIP_CONFIG|$a export STARSHIP_CONFIG=/nonexistent.toml
 tmux: slow Esc|tmux/tmux.conf|escape-time 500 ms|s/^set -sg escape-time 10 /set -sg escape-time 500 /
 tmux: no truecolor|tmux/tmux.conf|no RGB terminal feature|/"xterm\*:RGB"/d
-tmux: split loses directory|tmux/tmux.conf|prefix - does not open in the current directory|s,^bind - split-window -v -c "#{pane_current_path}",bind - split-window -v,
+tmux: split loses directory|tmux/tmux.conf|prefix - does not open in the current directory|s,^\(bind -N "[^"]*" - split-window -v\) -c "#{pane_current_path}",\1,
 tmux: prefix changed|tmux/tmux.conf|prefix is 'C-a'|s/^set -g prefix C-Space$/set -g prefix C-a/
 tmux: config error|tmux/tmux.conf|do not load cleanly|$a set -g no-such-option 1
 tmux: no F12 nesting|tmux/tmux.conf|no F12 nesting toggle|/^bind -T off F12/d

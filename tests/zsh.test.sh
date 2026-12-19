@@ -112,4 +112,7 @@ if command -v script >/dev/null; then
     fail "doctor run as a job from a terminal must finish cleanly (got: ${out//$'\r'/})"
   }
 fi
+# --- completions: the engine's commands complete (dotfiles, tmux-project / tp, age-env) ---
+out=$(env -i HOME="$HOME" TERM=xterm-256color PATH="$HOME/.local/bin:/usr/bin:/bin" zsh -i -c 'print -r -- $_comps[dotfiles] $_comps[tmux-project] $_comps[tp] $_comps[age-env]' 2>&1)
+assert_eq "$out" "_dotfiles _tmux-project _tmux-project _age-env" "completions registered"
 echo "zsh: ok"

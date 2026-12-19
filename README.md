@@ -55,12 +55,14 @@ Retiring the old machine: remove its keys from your GitHub accounts ([how](docs/
 
 ### A machine that has dotfiles already
 
-The bootstrap refuses to set up a second engine. Update the one you have:
+The bootstrap refuses to set up a second engine. Update the one you have, to the latest release whose signature verifies, then install and check ([ADR 0041](docs/adr/0041-dotfiles-update.md)):
 
 ```bash
-cd <engine> && git pull --ff-only && ./install
-./doctor --online --sign
+dotfiles update            # --dry-run: the plan only
+./doctor --online --sign   # in the engine: forge logins and signed commits too
 ```
+
+A development checkout of the engine (another branch, uncommitted changes, unreleased commits) is refused: update it with git.
 
 Without the bootstrap (packages by hand, then the engine):
 
