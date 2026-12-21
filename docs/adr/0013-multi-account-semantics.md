@@ -1,6 +1,6 @@
 # 0013. Multi-account semantics: most specific directory wins; forges come from the registry
 
-- Status: Accepted (extends 0002, 0003, 0007)
+- Status: Accepted (extends 0002, 0003, 0007); amended by 0048 (every identity sets its own tag; several identities without a tag allowed)
 - Date: 2026-12-17
 
 ## Context

@@ -81,7 +81,7 @@ Properties that hold for every module, because they live in `lib/fs.sh` rather t
 
 ## How a commit gets its identity
 
-The directory decides — not the URL, not the remote name, not an environment variable ([ADR 0003](adr/0003-tag-based-ssh-key-routing.md), [ADR 0004](adr/0004-fail-closed-git-identity.md), [ADR 0013](adr/0013-multi-account-semantics.md)).
+The directory decides — not the URL, not the remote name, not an environment variable ([ADR 0003](adr/0003-tag-based-ssh-key-routing.md), [ADR 0013](adr/0013-multi-account-semantics.md)); outside every identity directory, the machine's primary identity, or none ([ADR 0048](adr/0048-primary-identity-per-machine.md)).
 
 ```mermaid
 flowchart TD

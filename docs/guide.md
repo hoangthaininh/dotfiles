@@ -28,7 +28,11 @@ Everything that acts on your behalf follows the directory you are in:
 |---|---|---|---|---|
 | `~/Workspace/personal/` | personal e-mail | `id_ed25519_personal` | `alice` | `as personal` |
 | `~/Workspace/clients/globex/` | Globex Corp e-mail | `id_ed25519_globex` | `alice-globex` | `as globex` |
-| anywhere else | **nothing**: commits are refused | the default (personal) key, for github.com only | gh's active account | `no identity` (red) |
+| anywhere else, on a machine whose primary identity is `personal` | personal e-mail | `id_ed25519_personal` | `alice` | `as personal*` |
+| anywhere else, with `PRIMARY_IDENTITY=none` | **nothing**: commits are refused | no key | gh's active account | `no identity` (red) |
+| a Globex repository outside `clients/globex/` | **nothing**: a guard refuses the commit | no key | refused | `blocked: belongs to globex` (red) |
+
+Each machine chooses its **primary identity** once — yours on your laptop, the company's on a company laptop — with `dotfiles identity primary <id>|none` ([ADR 0048](adr/0048-primary-identity-per-machine.md)). The other identities never leave their directories.
 
 One registry file per identity (`profile/identity/<id>.conf`) declares all of this; adding an account is adding a file ([ssh-git.md](ssh-git.md#add-an-identity)).
 
@@ -162,7 +166,7 @@ The machine is done. (`gh` keeps its login; the profile now fetches over SSH wit
 | Per-project environment variables, tokens | `.envrc` in the project, `direnv allow` once. Never in shell files; secret-looking commands are kept out of history |
 | Read a diff | `git diff` / `git log -p` go through delta: `n` / `N` between files ([ssh-git.md](ssh-git.md#reading-diffs-delta)) |
 | Copy from tmux | Select with the mouse; it lands in the desktop clipboard |
-| Check before committing | The prompt says `as personal` / `as globex`; red `no identity` means the commit will be refused |
+| Check before committing | The prompt says `as personal` / `as globex` (`as personal*`: the machine's primary identity, outside every identity directory); red `no identity` or `blocked` means the commit will be refused. `dotfiles identity which` explains |
 
 ## What is yours on each machine
 

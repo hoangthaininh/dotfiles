@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Changed
 
 - **Breaking:** `dotfiles` is the only command the engine installs (ADR 0047). `git-ssh-doctor` is now `dotfiles doctor identity` (same `--online` and `--sign`), and `age-env` is now `dotfiles secrets init|edit|recipients`. `./install` removes the old links.
+- Every identity pushes through its own SSH tag (its `tag`, else its id); the plain route belongs to the machine's primary identity. Several identities without a tag are no longer refused, and `dotfiles identity add` always writes the tag. `--default` / `--tagged` are now `--primary` / `--no-primary` (the old names still work).
+- Extra settings in an identity file may no longer set `user.*`, `author.*` or `committer.*`: `author.email` would win over the identity's e-mail.
+- The doctor fails when a who-commits key (`user.*`, `author.*`, `committer.*`, `core.sshCommand`, `commit.gpgsign`, a credential helper) comes from `~/.gitconfig`, which git reads after the identities, or `user.*`/`author.*`/`committer.*` from the system's git config, and when `GIT_AUTHOR_*`/`GIT_COMMITTER_*` is set; a credential helper in the system's config (macOS) is a warning.
+- `dotfiles identity remove` refuses the machine's primary identity: choose another first (`dotfiles identity primary`).
 
 ### Fixed
 
@@ -19,10 +23,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Upgrading
 
 - Run `dotfiles update --yes` (or `./install`): the old `~/.local/bin/git-ssh-doctor` and `age-env` links are removed, when they point to this engine's old scripts. A link left by an engine at another path stays: remove it by hand (`rm ~/.local/bin/git-ssh-doctor ~/.local/bin/age-env`, after checking they are links).
+- Choose this machine's primary identity: `dotfiles identity primary <id>` (or `none` to stay strict). Until then `./install` warns and nothing changes in behaviour. On a company machine, list every organisation of each client identity in its `org` lines: a guard only recognises declared owners.
 - Replace the old names in your own scripts and aliases: `git-ssh-doctor` → `dotfiles doctor identity`, `age-env` → `dotfiles secrets`. A script that reads the exit status: `dotfiles doctor identity` checks drift first, so drift alone now exits 1.
 
 ### Added
 
+- **A primary identity per machine** (ADR 0048, supersedes 0004). `PRIMARY_IDENTITY` in `local.env` names the identity this machine belongs to: every repository outside the other identities' directories commits, signs and pushes as it, and `gh` runs as its account there (yours on your laptop, the company's on a company laptop, from the same profile). `none` keeps the strict behaviour, now without a key for a plain `ssh <forge>` either. Set it with `dotfiles identity primary <id>|none`; the bootstrap asks for it (`--primary`), and so does `dotfiles identity add` while it is unset.
+- **Guards:** with a primary identity, a repository whose remote belongs to another identity (an `org` it declares, or its `github` login; any URL form, any case) and lies outside that identity's directories cannot commit, is offered no key, and never records the primary's name or e-mail; `gh` refuses there and the prompt says `blocked: belongs to <id>`.
+- `dotfiles identity which [path]`: which identity a repository there commits as, and why. `dotfiles identity list` shows each identity's role (primary, dir).
+- The prompt marks the primary identity outside the identity directories: `as personal*`.
 - [docs/macos-acceptance.md](docs/macos-acceptance.md): the steps a person runs on a real Mac before macOS leaves "experimental" (the Keychain, launchd, notifications, Homebrew's installer).
 
 ## [0.2.12] - 2026-12-20

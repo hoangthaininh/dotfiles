@@ -121,7 +121,7 @@ t_home() {
   unset TMUX TMUX_PANE
   export DOTFILES_LOCAL_ENV=$HOME/.config/dotfiles/local.env
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME ZDOTDIR NVM_DIR STARSHIP_CONFIG EMAIL GIT_AUTHOR_EMAIL GIT_COMMITTER_EMAIL \
-    GIT_AUTHOR_NAME GIT_COMMITTER_NAME EMAIL_PERSONAL EMAIL_GLOBEX SSH_HOSTS
+    GIT_AUTHOR_NAME GIT_COMMITTER_NAME EMAIL_PERSONAL EMAIL_GLOBEX SSH_HOSTS PRIMARY_IDENTITY
   mkdir -p "$HOME/.config/dotfiles" "$HOME/.ssh"
   chmod 700 "$HOME/.ssh"
   # AI agents "installed": the agents module manages only agents it finds.
@@ -129,6 +129,7 @@ t_home() {
   cat >"$DOTFILES_LOCAL_ENV" <<'EOF'
 EMAIL_PERSONAL=personal@test.invalid
 EMAIL_GLOBEX=work@test.invalid
+PRIMARY_IDENTITY=personal
 EOF
   chmod 600 "$DOTFILES_LOCAL_ENV"
   ssh-keygen -q -t ed25519 -a 16 -N 'test-pass' -C t -f "$HOME/.ssh/id_ed25519_personal"

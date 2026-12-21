@@ -10,6 +10,7 @@
 #   --dir PATH           where the engine goes (default: ~/.local/share/dotfiles)
 #   --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
 #   --register           add each identity's key to its GitHub account (with --yes)
+#   --primary ID|none    this machine's primary identity (ADR 0048; asked otherwise)
 #   --no-sudo            skip the package step (the packages are installed already)
 #   --headless           a machine without a graphical session (a server): no
 #                        desktop-only packages (default: detected; ADR 0038)
@@ -43,7 +44,7 @@ main() {
   fi
 
   local REPO=${BOOTSTRAP_REPO:-https://github.com/hoangthaininh/dotfiles.git}
-  local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0 machine=''
+  local dir=$HOME/.local/share/dotfiles version='' profile='' yes=0 dry=0 sudo=1 register=0 machine='' primary=''
   local state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/bootstrap
   local -a manual=()
 
@@ -87,6 +88,7 @@ main() {
       --dir) dir=${2:?--dir needs a path} && shift ;;
       --version) version=${2:?--version needs vX.Y.Z or main} && shift ;;
       --register) register=1 ;;
+      --primary) primary=${2:?--primary needs an identity id or none} && shift ;;
       --no-sudo) sudo=0 ;;
       --headless) machine=headless ;;
       --desktop) machine=desktop ;;
@@ -287,6 +289,39 @@ SIGNERS
   }
   step profile "Your profile" profile_step
 
+  # This machine's primary identity (ADR 0048): every repository outside the
+  # other identities' directories commits as it. A personal laptop: you; a
+  # company's: the company. Chosen once, kept in local.env.
+  primary_step() {
+    local a ids tries=0
+    # An engine from before ADR 0048 (--version) has no primary identity.
+    if ! grep -q '^identity_primary()' "$dir/bin/dotfiles" 2>/dev/null; then
+      [[ -z $primary ]] || info "--primary ignored: this engine has no primary identity (ADR 0048)"
+      return 0
+    fi
+    if [[ -n $primary ]]; then
+      "$dir/bin/dotfiles" identity primary "$primary" --no-install
+      return 0
+    fi
+    grep -q '^PRIMARY_IDENTITY=.' "$env" 2>/dev/null && return 0
+    ids=$("$dir/bin/dotfiles" identity list 2>/dev/null | awk 'NR > 1 { printf "%s ", $1 }')
+    if ((yes)) || [[ ! -r /dev/tty ]]; then
+      manual+=("choose this machine's primary identity (used outside every identity directory): dotfiles identity primary <${ids% }>|none")
+      return 0
+    fi
+    info "Which identity is this machine's? Repositories outside the other identities' directories commit as it."
+    info "none: strict — outside the identity directories nothing commits."
+    while :; do
+      printf '    primary identity (%snone) [%s]: ' "$ids" "${ids%% *}" >/dev/tty
+      IFS= read -r a </dev/tty || a=
+      a=${a:-${ids%% *}}
+      if [[ $a == none || " $ids " == *" $a "* ]] && "$dir/bin/dotfiles" identity primary "$a" --no-install; then return 0; fi
+      info "one of: ${ids}none"
+      ((++tries < 5)) || die "no primary identity chosen: run the bootstrap again, or dotfiles identity primary <id>|none"
+    done
+  }
+  step primary "This machine's primary identity" primary_step
+
   # --- 4. keys, then install -----------------------------------------------------------
   keys_step() {
     local f k e
@@ -377,6 +412,7 @@ Usage: bootstrap [options]
   --dir PATH           where the engine goes (default: ~/.local/share/dotfiles)
   --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
   --register           add each identity's key to its GitHub account (with --yes)
+  --primary ID|none    this machine's primary identity (ADR 0048; asked otherwise)
   --no-sudo            skip the package step (the packages are installed already)
   --headless           a machine without a graphical session (a server): no
                        desktop-only packages (default: detected; ADR 0038)

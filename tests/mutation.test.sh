@@ -24,7 +24,21 @@ ssh config mode 664|ssh/module.sh|~/.ssh/config is a regular file, 600|s|"$HOME/
 global user.email|git/config|no global user.email|s/useConfigOnly = true/email = leak@test.invalid/
 includeIf without slash|identity/module.sh|has no trailing /|s|"%s:%s/"\]|"%s:%s"]|
 includeIf in file-name order|identity/module.sh|another identity overrides this directory|s|sort -t$'\\t' -k1,1n -k2,2 "$out/includes.tsv"|cat "$out/includes.tsv"|
-default identity inherits a tag|identity/module.sh|core.sshCommand here is this identity's|s|git config -f "$g" core.sshCommand ssh$|: no reset|
+identity sshCommand not set|identity/module.sh|must set core.sshCommand|/git config -f "$g" core.sshCommand "ssh -P $tag"$/d
+primary included after the directories|identity/module.sh|another identity overrides this directory|s|cat "$out/head.part" "$out/primary.part" "$out/guards.part" "$out/dirs.part"|cat "$out/head.part" "$out/guards.part" "$out/dirs.part" "$out/primary.part"|
+primary in every directory, not only repositories|identity/module.sh|outside any repository git gives no e-mail|s|\[includeIf "%s:/"\]|[include]|
+primary's rewrites everywhere|identity/module.sh|primary.gitconfig sets only the identity: it also sets url.|s|^  git config -f "$g" dotfiles.scope primary$|  git config -f "$g" dotfiles.scope primary; git config -f "$g" url.https://x.invalid/.insteadOf https://github.com/x/|
+guard not generated|identity/module.sh|is not blocked|/_identity_guard "$id" "$out"; done$/d
+guard in one case only|identity/module.sh|is not blocked|s|h=$(_ci "$forge") o=$(_ci "$owner")|h=$forge o=$owner|
+guard keeps the credential helper|identity/module.sh|the guard of 'globex' does not reset credential.helper|/^  git config -f "$g" credential.helper ""$/d
+guards after the directories|identity/module.sh|inside its own directory is blocked|s|"$out/primary.part" "$out/guards.part" "$out/dirs.part"|"$out/primary.part" "$out/dirs.part" "$out/guards.part"|
+guard scope not set|identity/module.sh|is not blocked|/dotfiles.scope blocked$/d
+guard misses a leading slash|identity/module.sh|is not blocked|s| "\*$h:/$o/\*\*" "$id"||
+primary in one place only|identity/module.sh|outside the identity directories, is the primary too|s|"%s:/"\]|"%s:/nonexistent/"]|
+guard lends the primary's name|identity/module.sh|is not blocked|/user.name "blocked: a repository of identity $id"$/d
+plain route on every identity|identity/module.sh|', expected 'id_ed25519_personal'|s|^    if \[\[ $id == "$ROUTE" \]\]; then$|    if true; then|
+gh: no primary outside the directories|identity/module.sh|expected the primary's account|\,|| printf '/\\t%s,d
+gh: guard ignored|bin/gh-identity|gh in a repository of 'globex' outside its directories|s/--get dotfiles.blocked 2>/--get dotfiles.nosuchkey 2>/
 sshCommand without tag|identity/module.sh|must set core.sshCommand|s|core.sshCommand "ssh -P $tag"|core.sshCommand "ssh -o X=$tag"|
 default route without originalhost|identity/module.sh|doctor-new-alias → 'id_ed25519_personal', expected '∅'|s| originalhost %s !tagged| !tagged|
 credential helper kept|identity/module.sh|does not reset credential.helper|/credential.helper ""$/d

@@ -7,7 +7,10 @@
 #                                                 then ./install and ./doctor (--edge: main,
 #                                                 unreleased and unverified)
 #        dotfiles identity add [options]          create an identity, by questions or flags
-#        dotfiles identity list                   every identity, its directories, key, account
+#        dotfiles identity list                   every identity, its role, directories, key, account
+#        dotfiles identity primary [<id>|none]    this machine's primary identity: shown, or set
+#                                                 (used outside every identity directory, ADR 0048)
+#        dotfiles identity which [path]           which identity a repository there commits as, and why
 #        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
 #        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
 #        dotfiles secrets init                    create your age identity (once per machine)
@@ -27,7 +30,8 @@
 #   --commit-name TEXT the name in commits (default: the GitHub profile name)
 #   --email ADDR       the commit e-mail (suggested: the account's noreply address)
 #   --email-in profile|local   where the e-mail is kept (default: profile)
-#   --default | --tagged       the default identity (plain `ssh <forge>`), or not
+#   --primary | --no-primary   this machine's primary identity, or not (asked
+#                      while none is chosen; --default / --tagged: the same)
 #   --key NAME         key file in ~/.ssh (default: id_ed25519_<id>; created if missing)
 #   --passphrase-optional      allow an unencrypted key (not recommended)
 #   --layer DIR        the profile layer to write to (default: your own, the last)
@@ -193,7 +197,7 @@ chk_orgs() {
 # --- identity add ---------------------------------------------------------------------
 identity_add() {
   local name='' id='' dir='' github='' cname='' email='' email_in=profile key='' layer='' orgs=''
-  local default='' optional=0 register=0 install=1 dry=0 f d gh suggest_dir root last=''
+  local primary='' optional=0 register=0 install=1 dry=0 f d gh suggest_dir root last=''
   local -a forges=() EXISTING_IDS=() EXISTING_DIRS=() layers=()
   while (($#)); do
     case $1 in
@@ -206,8 +210,8 @@ identity_add() {
       --commit-name) cname=${2?--commit-name needs a value} && shift ;;
       --email) email=${2?--email needs a value} && shift ;;
       --email-in) email_in=${2?--email-in needs a value} && shift ;;
-      --default) default=yes ;;
-      --tagged) default=no ;;
+      --primary | --default) primary=yes ;;
+      --no-primary | --tagged) primary=no ;;
       --key) key=${2?--key needs a value} && shift ;;
       --passphrase-optional) optional=1 ;;
       --layer) layer=${2?--layer needs a value} && shift ;;
@@ -232,13 +236,11 @@ identity_add() {
   fi
   [[ -w $layer ]] || die "cannot write to the profile layer $(tildify "$layer")"
 
-  # What exists: ids, directories, a default identity, the last directory used.
-  local has_default=0
+  # What exists: ids, directories, the last directory used.
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     EXISTING_IDS+=("$(basename "$f" .conf)")
     mapfile -t -O "${#EXISTING_DIRS[@]}" EXISTING_DIRS < <(reg_all "$f" dir)
-    [[ -n $(reg "$f" tag) ]] || has_default=1
     [[ -z $last || $f -nt $last ]] && last=$f
   done < <(identity_files)
 
@@ -278,16 +280,19 @@ identity_add() {
   ask cname "Name in commits" "${gh_name:-$name}" chk_name --commit-name
   ask email "Commit e-mail" "${gh_id:+$gh_id+$github@users.noreply.github.com}" chk_email --email
   ask_opt orgs "Organisations whose https:// URLs should become SSH (space-separated; empty: none)" '' chk_orgs --org
-  if [[ -z $default ]]; then
-    if ((has_default)); then
-      default=no
-    elif yes_no "Make it the default identity (used by a plain 'ssh ${forges[0]}' outside identity directories)?" "$(if ((${#EXISTING_IDS[@]})); then echo n; else echo y; fi)"; then
-      default=yes
+  # This machine's primary identity (ADR 0048): asked only while none is chosen.
+  if [[ $primary == yes && -n ${PRIMARY_IDENTITY:-} ]]; then
+    die "this machine's primary identity is '$PRIMARY_IDENTITY' already: dotfiles identity primary <id> changes it"
+  fi
+  if [[ -z $primary ]]; then
+    if [[ -n ${PRIMARY_IDENTITY:-} ]]; then
+      primary=no
+    elif yes_no "Make it this machine's primary identity (every repository outside the other identities' directories commits as it)?" "$(if ((${#EXISTING_IDS[@]})); then echo n; else echo y; fi)"; then
+      primary=yes
     else
-      default=no
+      primary=no
     fi
   fi
-  [[ $default == no ]] || ((!has_default)) || die "there is a default identity already; use --tagged"
   ask key "SSH key file in ~/.ssh" "id_ed25519_$id" chk_key --key
 
   # The file, exactly as it will be written.
@@ -299,7 +304,9 @@ identity_add() {
     printf '[identity]\n'
   } >"$tmp"
   git config -f "$tmp" identity.dir "$dir"
-  [[ $default == yes ]] || git config -f "$tmp" identity.tag "$id"
+  # Explicit, so that the file means the same on a machine whose profile still
+  # has an identity without a tag (ADR 0048).
+  git config -f "$tmp" identity.tag "$id"
   git config -f "$tmp" identity.name "$cname"
   git config -f "$tmp" identity.key "$key"
   if ((optional)); then git config -f "$tmp" identity.passphrase optional; else git config -f "$tmp" identity.passphrase required; fi
@@ -335,12 +342,17 @@ identity_add() {
   if [[ $email_in == local ]]; then
     _local_env_append "$(email_var "$id")" "$email"
   fi
+  [[ $primary == no ]] || export PRIMARY_IDENTITY=$id
   if ! out=$(PROFILE_PATH=${PROFILE_PATH:-} _child "$DOTFILES/install" --dry-run identity 2>&1); then
     rm -f -- "$dst"
     printf '%s\n' "$out" >&2
     die "the engine refused this identity; nothing kept"
   fi
   log_ok "written: $(tildify "$dst")"
+  if [[ $primary == yes ]]; then
+    local_env_set PRIMARY_IDENTITY "$id"
+    log_ok "this machine's primary identity: $id ($(tildify "$DOTFILES_LOCAL_ENV"))"
+  fi
 
   # The key: use an existing one (it must be encrypted unless optional), or create it.
   local k=$HOME/.ssh/$key
@@ -400,8 +412,10 @@ identity_register() {
 
 # --- identity list --------------------------------------------------------------------
 identity_list() {
-  local f id k email src keyst
-  printf '%-14s %-9s %-34s %-16s %-10s %s\n' ID ROUTE DIRECTORIES GITHUB EMAIL KEY
+  local f id k email src keyst role
+  # On stderr: stdout stays a table (the bootstrap reads it).
+  printf 'This machine'\''s primary identity: %s\n' "$(primary_text)" >&2
+  printf '%-14s %-8s %-34s %-16s %-10s %s\n' ID ROLE DIRECTORIES GITHUB EMAIL KEY
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     id=$(basename "$f" .conf)
@@ -415,9 +429,115 @@ identity_list() {
     fi
     email=$(email_var "$id")
     if [[ -n ${!email:-} ]]; then src=local.env; elif [[ -n $(reg "$f" email) ]]; then src=profile; else src=missing; fi
-    printf '%-14s %-9s %-34s %-16s %-10s %s\n' "$id" "$(if [[ -n $(reg "$f" tag) ]]; then echo "tag"; else echo "default"; fi)" \
+    # primary: everywhere outside the other identities' directories; dir: its
+    # directories only; default: the plain ssh route, while no primary is chosen.
+    if [[ $id == "${PRIMARY_IDENTITY:-}" ]]; then
+      role=primary
+    elif [[ -z ${PRIMARY_IDENTITY:-} && -z $(reg "$f" tag) ]]; then
+      role=default
+    else role=dir; fi
+    printf '%-14s %-8s %-34s %-16s %-10s %s\n' "$id" "$role" \
       "$(reg_all "$f" dir | paste -sd, -)" "$(reg "$f" github)" "$src" "$(reg "$f" key) ($keyst)"
   done < <(identity_files)
+}
+
+# primary_text — this machine's choice, in words.
+primary_text() {
+  case ${PRIMARY_IDENTITY:-} in
+    '') echo "not chosen — outside the identity directories nothing commits (dotfiles identity primary <id>|none)" ;;
+    none) echo "none — strict: outside the identity directories nothing commits, no key is offered" ;;
+    *) echo "$PRIMARY_IDENTITY — every repository outside the other identities' directories" ;;
+  esac
+}
+
+# --- identity primary (ADR 0048) ------------------------------------------------------
+# identity_primary [<id>|none] [--no-install] — show this machine's primary
+# identity, or set it in local.env and install.
+identity_primary() {
+  local v='' install=1 a f ok=0
+  for a; do
+    case $a in
+      --no-install) install=0 ;;
+      -*) die2 "identity primary: unknown option '$a'" ;;
+      *)
+        [[ -z $v ]] || die2 "identity primary: one id, or none"
+        v=$a
+        ;;
+    esac
+  done
+  if [[ -z $v ]]; then
+    primary_text
+    return 0
+  fi
+  if [[ $v != none ]]; then
+    while IFS= read -r f; do [[ -z $f || $(basename "$f" .conf) != "$v" ]] || ok=1; done < <(identity_files)
+    ((ok)) || die "no identity '$v' (dotfiles identity list), or none"
+  fi
+  local_env_set PRIMARY_IDENTITY "$v"
+  export PRIMARY_IDENTITY=$v
+  log_ok "PRIMARY_IDENTITY=$v → $(tildify "$DOTFILES_LOCAL_ENV")"
+  echo "  $(primary_text)" >&2
+  if ((install)); then _child "$DOTFILES/install" identity; fi
+}
+
+# --- identity which (ADR 0048) --------------------------------------------------------
+# identity_which [path] — the identity a repository at <path> commits as, and why.
+identity_which() {
+  local p=${1:-.} id scope blocked email sc gh top
+  [[ -d $p ]] || die "not a directory: $p"
+  p=$(cd -- "$p" && pwd)
+  if ! top=$(git -C "$p" rev-parse --show-toplevel 2>/dev/null); then
+    echo "$p: not in a git repository — git gives no identity here."
+    echo "  A repository here would use: $(_which_dir "$p")"
+    return 0
+  fi
+  id=$(git -C "$p" config --get dotfiles.identity || true)
+  scope=$(git -C "$p" config --get dotfiles.scope || true)
+  blocked=$(git -C "$p" config --get dotfiles.blocked || true)
+  email=$(git -C "$p" config --get user.email || true)
+  sc=$(git -C "$p" config --get core.sshCommand || true)
+  gh=$(git -C "$p" config --get dotfiles.github || true)
+  echo "$top:"
+  if [[ -n $blocked ]]; then
+    echo "  BLOCKED: its remote belongs to identity '$blocked', and it is outside that identity's directories."
+    echo "  Move it under $(_which_dirs "$blocked"), or attach that identity to this one repository:"
+    echo "    git -C '$top' config --local include.path ~/.config/git/identity/$blocked.gitconfig"
+  elif [[ -z $email ]]; then
+    echo "  no identity: commits are refused (no primary identity on this machine, and no identity directory here)."
+  else
+    case $scope in
+      primary) echo "  identity '$id' — this machine's primary identity (no identity directory applies here)" ;;
+      directory) echo "  identity '$id' — from its directory $(_which_dirs "$id")" ;;
+      *) echo "  identity '${id:-?}' — set by this repository's own config" ;;
+    esac
+    echo "  e-mail $email, ssh: $sc${gh:+, gh: $gh}"
+  fi
+}
+_which_dirs() {
+  local f
+  while IFS= read -r f; do
+    [[ -n $f && $(basename "$f" .conf) == "$1" ]] && reg_all "$f" dir | paste -sd, -
+  done < <(identity_files)
+  return 0
+}
+# _which_dir <path> — the identity whose directory holds <path> (most specific), else the primary's.
+_which_dir() {
+  local f d best='' len=0 id
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    while IFS= read -r d; do
+      d=$(expand "${d%/}")
+      if [[ ($1 == "$d" || $1 == "$d"/*) && ${#d} -gt $len ]]; then
+        best=$(basename "$f" .conf) len=${#d}
+      fi
+    done < <(reg_all "$f" dir)
+  done < <(identity_files)
+  if [[ -n $best ]]; then
+    echo "identity '$best' (its directory)"
+  elif [[ -n ${PRIMARY_IDENTITY:-} && $PRIMARY_IDENTITY != none ]]; then
+    echo "identity '$PRIMARY_IDENTITY' (this machine's primary), unless its remote belongs to another identity"
+  else echo "none: commits would be refused"; fi
+  return 0
 }
 
 # --- identity remove ------------------------------------------------------------------
@@ -435,6 +555,10 @@ identity_remove() {
   while IFS= read -r f2; do [[ $(basename "$f2" .conf) == "$id" ]] && f=$f2; done < <(identity_files)
   [[ -n $f ]] || die "no identity '$id' (dotfiles identity list)"
   [[ -w $f ]] || die "$(tildify "$f") is not yours to change (an organisation's layer?)"
+  # Otherwise ./install would refuse the machine's choice, and the identity's
+  # generated files would stay in force everywhere outside the directories.
+  [[ ${PRIMARY_IDENTITY:-} != "$id" ]] \
+    || die "'$id' is this machine's primary identity: choose another first — dotfiles identity primary <id>|none"
   echo "Remove identity '$id' ($(tildify "$f"))? Its directories, keys and repositories stay; its generated config goes." >&2
   ((YES)) || yes_no "Remove it?" n || die "nothing removed" # --yes is the confirmation
 
@@ -565,9 +689,11 @@ case ${1:-} in
     case ${1:-} in
       add) shift && platform_require write && identity_add "$@" ;;
       list) identity_list ;;
+      primary) shift && platform_require write && identity_primary "$@" ;;
+      which) shift && identity_which "$@" ;;
       register) shift && platform_require write && identity_register "$@" ;;
       remove) shift && platform_require write && identity_remove "$@" ;;
-      *) die2 "dotfiles identity add|list|register|remove (see dotfiles --help)" ;;
+      *) die2 "dotfiles identity add|list|primary|which|register|remove (see dotfiles --help)" ;;
     esac
     ;;
   secrets)

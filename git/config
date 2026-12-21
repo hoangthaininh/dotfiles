@@ -1,9 +1,11 @@
 # ~/.config/git/config — dotfiles, git module (symlink). Guide: docs/ssh-git.md
 # Machine-local overrides go to ~/.gitconfig (untracked, read after this file).
 
-# ---- No global identity: fail closed (ADR 0004) ----
-# A repository outside the directories declared in identities.gitconfig cannot
-# commit. useConfigOnly also forbids guessing from $EMAIL or user@hostname.
+# ---- No identity here: identities.gitconfig gives them (ADR 0048) ----
+# A directory's identity, or the machine's primary identity in any other
+# repository (PRIMARY_IDENTITY in local.env); without one, a repository outside
+# the identity directories cannot commit. useConfigOnly also forbids guessing
+# from $EMAIL or user@hostname. Never set user.* here or in ~/.gitconfig.
 [user]
 	useConfigOnly = true
 

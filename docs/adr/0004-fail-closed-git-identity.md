@@ -1,6 +1,6 @@
 # 0004. No global Git identity; `~/.gitconfig` is the untracked local layer
 
-- Status: Accepted
+- Status: Superseded by 0048 (a primary identity per machine; `~/.gitconfig` stays the local layer)
 - Date: 2026-12-17
 
 ## Context

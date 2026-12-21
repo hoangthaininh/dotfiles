@@ -78,6 +78,7 @@ Usage: bootstrap [options]
   --dir PATH           where the engine goes (default: ~/.local/share/dotfiles)
   --version vX.Y.Z     a release (default: the latest); "main" for the edge, unverified
   --register           add each identity's key to its GitHub account (with --yes)
+  --primary ID|none    this machine's primary identity (ADR 0048; asked otherwise)
   --no-sudo            skip the package step (the packages are installed already)
   --headless           a machine without a graphical session (a server): no
                        desktop-only packages (default: detected; ADR 0038)
@@ -108,7 +109,10 @@ Usage: dotfiles install|doctor|restore [args]   the engine's own commands
                                                 then ./install and ./doctor (--edge: main,
                                                 unreleased and unverified)
        dotfiles identity add [options]          create an identity, by questions or flags
-       dotfiles identity list                   every identity, its directories, key, account
+       dotfiles identity list                   every identity, its role, directories, key, account
+       dotfiles identity primary [<id>|none]    this machine's primary identity: shown, or set
+                                                (used outside every identity directory, ADR 0048)
+       dotfiles identity which [path]           which identity a repository there commits as, and why
        dotfiles identity register <id>          add its key to its GitHub account (auth + signing)
        dotfiles identity remove <id> [--yes]    offboard: old signatures stay verifiable
        dotfiles secrets init                    create your age identity (once per machine)
@@ -128,7 +132,8 @@ identity add options (each answers one question; --yes asks nothing):
   --commit-name TEXT the name in commits (default: the GitHub profile name)
   --email ADDR       the commit e-mail (suggested: the account's noreply address)
   --email-in profile|local   where the e-mail is kept (default: profile)
-  --default | --tagged       the default identity (plain `ssh <forge>`), or not
+  --primary | --no-primary   this machine's primary identity, or not (asked
+                     while none is chosen; --default / --tagged: the same)
   --key NAME         key file in ~/.ssh (default: id_ed25519_<id>; created if missing)
   --passphrase-optional      allow an unencrypted key (not recommended)
   --layer DIR        the profile layer to write to (default: your own, the last)
@@ -151,13 +156,15 @@ Runs the real gh as the GitHub account of the CURRENT DIRECTORY's identity:
 --user`) and is passed as GH_TOKEN to that one gh process only: no
 `gh auth switch`, no global state, no race between terminals.
 
-Passed through unchanged:
+Outside every identity directory, the account of this machine's primary
+identity (ADR 0048), if it has one. Passed through unchanged:
   - directories without an identity (or whose identity has no `github`);
   - `gh auth …` (login, status, switch behave as usual), and commands that
     need no account: help, version, completion, config, alias;
   - an explicit GH_TOKEN / GITHUB_TOKEN, or GH_HOST other than github.com.
 Fails closed: if the directory's account is not logged in, gh does not run
-as whichever account happens to be active.
+as whichever account happens to be active; in a repository of another
+identity outside its directories (a guard, ADR 0048), gh does not run.
 
 DOTFILES_GH_EXPLAIN=1 gh …  prints the decision instead of running gh.
 See docs/ssh-git.md#github-cli-gh and docs/adr/0018.

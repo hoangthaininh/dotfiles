@@ -1,6 +1,6 @@
 # 0036. The `dotfiles` command and the identity wizard
 
-- Status: Accepted
+- Status: Accepted; amended by 0048 (asks for the machine's primary identity instead of a default one; always writes the tag)
 - Date: 2026-12-18
 
 ## Context

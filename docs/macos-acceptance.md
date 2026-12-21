@@ -50,7 +50,7 @@ mkdir -p ~/Workspace/personal/t && cd ~/workspace/PERSONAL/t && git init -q && g
 ```
 
 Expected: the e-mail you gave `personal`, although the path was typed in another case.
-Then `cd ~ && git init -q /tmp/x && git -C /tmp/x commit --allow-empty -m x`. It must **fail**, because `/tmp` is outside every identity directory.
+Then `cd ~ && git init -q /tmp/x && git -C /tmp/x config --get dotfiles.identity`. `/tmp` is outside every identity directory, so it prints the machine's primary identity (`dotfiles identity primary`), or nothing with `PRIMARY_IDENTITY=none` ([ADR 0048](adr/0048-primary-identity-per-machine.md)).
 
 ## 4. The Keychain
 

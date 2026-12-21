@@ -29,8 +29,16 @@ for d in "$HOME/Workspace/personal/r" "$HOME/Workspace/clients/globex/r" "$HOME/
 done
 assert_contains "$(prompt "$HOME/Workspace/personal/r")" "as personal" "identity in the personal directory"
 assert_contains "$(prompt "$HOME/Workspace/clients/globex/r")" "as globex" "identity in the company directory"
+assert_contains "$(prompt "$HOME/elsewhere/r")" "as personal*" "the primary identity, marked, outside every identity directory"
+[[ $(prompt "$HOME/Workspace/personal/r") != *"as personal*"* ]] || fail "the primary is marked in its own directory"
+mkdir -p "$HOME/elsewhere/g" && git -C "$HOME/elsewhere/g" init -q && git -C "$HOME/elsewhere/g" remote add origin git@github.com:Globex-Corp/x.git
+out=$(prompt "$HOME/elsewhere/g")
+assert_contains "$out" "blocked: belongs to globex" "a guarded repository"
+[[ $out != *"as "* ]] || fail "an identity is shown in a guarded repository"
+# Strict (no primary): a repository outside has no identity.
+PRIMARY_IDENTITY=none t_install >/dev/null 2>&1 || fail "install with PRIMARY_IDENTITY=none failed"
 out=$(prompt "$HOME/elsewhere/r")
-assert_contains "$out" "no identity" "warning outside every identity directory"
+assert_contains "$out" "no identity" "warning outside every identity directory (strict)"
 [[ $out != *"as "* ]] || fail "an identity is shown where none applies"
 [[ $(prompt "$HOME") != *"identity"* ]] || fail "identity segment shown outside a repository"
 [[ $(prompt "$HOME") != *WARN* && $(prompt "$HOME") != *ERROR* ]] || fail "starship logged a config problem"

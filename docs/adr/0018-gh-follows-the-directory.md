@@ -1,6 +1,6 @@
 # 0018. gh uses the directory's GitHub account, through a token per process
 
-- Status: Accepted (extends 0013); amended by 0023 (absolute PATH entries only, account-free commands, symlinked directories)
+- Status: Accepted (extends 0013); amended by 0023 (absolute PATH entries only, account-free commands, symlinked directories) and 0048 (the primary's account outside the identity directories; refused in a guarded repository)
 - Date: 2026-12-17
 
 ## Context

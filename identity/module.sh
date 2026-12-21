@@ -31,8 +31,9 @@ _identity_load() {
   profile_pinned >"$PINNED_SRC"
 }
 
-# Keys a registry file may NOT set outside [identity]: they carry the invariant.
-IDENTITY_RESERVED_RE='^(dotfiles\..*|user\.(name|email|signingkey)|core\.sshcommand|credential\..*|include\..*|includeif\..*|url\..*|gpg\..*)$'
+# Keys a registry file may NOT set outside [identity]: they carry the invariant
+# (author.* and committer.* win over user.email in a commit).
+IDENTITY_RESERVED_RE='^(dotfiles\..*|user\..*|author\..*|committer\..*|core\.sshcommand|credential\..*|include\..*|includeif\..*|url\..*|gpg\..*)$'
 
 _reg() { git config -f "$1" --get "identity.$2" 2>/dev/null || true; }
 _reg_all() { git config -f "$1" --get-all "identity.$2" 2>/dev/null || true; }
@@ -56,7 +57,7 @@ _identity_extras() {
 
 # Reject a registry that would break an invariant — before writing anything.
 _identity_validate() {
-  local id f k tag dir key forge defaults=0 tags=" " dirs=$'\n' folded=$'\n' lower extra_key
+  local id f k tag dir key forge tags=" " dirs=$'\n' folded=$'\n' lower extra_key
   for id; do
     f=${IDENTITY_FILE[$id]}
     valid_identity_id "$id" || die "identity '$id': the file name (the id) must be 2–32 characters of a-z 0-9 -, start with a letter, not end with -, and not be a reserved word"
@@ -115,15 +116,128 @@ _identity_validate() {
         || die "identity '$id': '$extra_key' is managed by the registry and cannot be overridden"
     done < <(_identity_extras "$f")
     tag=$(_reg "$f" tag)
-    if [[ -z $tag ]]; then
-      defaults=$((defaults + 1))
-    else
-      valid_slug "$tag" || die "identity '$id': tag must match [a-z0-9-]"
-      [[ $tags != *" $tag "* ]] || die "identity '$id': tag '$tag' is already used"
-      tags+="$tag "
-    fi
+    [[ -z $tag ]] || valid_slug "$tag" || die "identity '$id': tag must match [a-z0-9-]"
+    # The effective tag (its id when it names none) selects its key: unique.
+    tag=$(_identity_tag "$id")
+    [[ $tags != *" $tag "* ]] || die "identity '$id': tag '$tag' is already used by another identity (an identity without a tag is tagged with its id)"
+    tags+="$tag "
   done
-  ((defaults <= 1)) || die "more than one identity without a tag; at most one may be the default"
+}
+
+# _identity_tag <id> — the identity's ssh tag: its `tag` field, else its id (ADR 0048).
+_identity_tag() {
+  local t
+  t=$(_reg "${IDENTITY_FILE[$1]}" tag)
+  printf '%s' "${t:-$1}"
+}
+
+# _identity_roles <id…> — from PRIMARY_IDENTITY (local.env, ADR 0048), set
+#   PRIMARY  the identity used outside every identity directory; empty: none
+#   ROUTE    the identity that owns the plain route (`ssh <forge>`, no tag); empty: none
+# Unset keeps the behaviour from before ADR 0048 (no fallback; the profile's one
+# identity without a tag owns the plain route), with a warning.
+PRIMARY='' ROUTE=''
+_identity_roles() {
+  local v=${PRIMARY_IDENTITY:-} id
+  local -a untagged=()
+  PRIMARY='' ROUTE=''
+  case $v in
+    none) ;;
+    '')
+      for id; do [[ -n $(_reg "${IDENTITY_FILE[$id]}" tag) ]] || untagged+=("$id"); done
+      ((${#untagged[@]} != 1)) || ROUTE=${untagged[0]}
+      log_warn "PRIMARY_IDENTITY is not set: outside every identity directory nothing can commit. Choose this machine's identity: dotfiles identity primary <id>|none (ADR 0048)"
+      ((${#untagged[@]} <= 1)) || log_warn "several identities have no tag (${untagged[*]}): none owns the plain route (ssh <forge> without a tag) until PRIMARY_IDENTITY is set"
+      ;;
+    *)
+      valid_identity_id "$v" && [[ -n ${IDENTITY_FILE[$v]:-} ]] \
+        || die "PRIMARY_IDENTITY='$v' is not an identity of the profile: one of $(printf '%s ' "$@")or none (dotfiles identity primary)"
+      PRIMARY=$v ROUTE=$v
+      ;;
+  esac
+}
+
+# _identity_owners <id> — the owners (organisations, GitHub login) the identity
+# declares, one per line: what its guard recognises in a remote URL.
+_identity_owners() {
+  local f=${IDENTITY_FILE[$1]}
+  {
+    _reg_all "$f" org
+    _reg "$f" github
+  } | grep -v '^$' || true
+}
+
+# _ci <text> — a wildmatch pattern matching <text> in any case: Acme → [aA][cC][mM][eE].
+_ci() {
+  local LC_ALL=C c u l r='' i
+  for ((i = 0; i < ${#1}; i++)); do
+    c=${1:i:1}
+    if [[ $c == [a-zA-Z] ]]; then
+      u=$(tr '[:lower:]' '[:upper:]' <<<"$c") l=$(tr '[:upper:]' '[:lower:]' <<<"$c")
+      r+="[$l$u]"
+    else r+=$c; fi
+  done
+  printf '%s' "$r"
+}
+
+# _identity_guard <id> <outdir> — a repository whose remote belongs to <id> but
+# lies outside its directories must not commit as the primary (ADR 0048):
+# write guard-<id>.gitconfig and append its includeIf lines to guards.part.
+# Owners the primary declares too are left out: such a repository may be either's.
+# Two patterns per forge and owner, in any case: every URL scheme with any user
+# and port (ssh://, git+ssh://, https://user@, http://), and the scp form with
+# or without a user (git@host:owner/, host:owner/).
+_identity_guard() {
+  local id=$1 out=$2 f=${IDENTITY_FILE[$1]} forge owner dir mine h o g=$2/guard-$1.gitconfig n=0
+  local -a forges
+  mine=$'\n'$(_identity_owners "$PRIMARY" | LC_ALL=C tr '[:upper:]' '[:lower:]')$'\n'
+  mapfile -t forges < <(_reg_all "$f" forge)
+  dir=$(_reg "$f" dir)
+  while IFS= read -r owner; do
+    [[ $mine != *$'\n'"$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$owner")"$'\n'* ]] || continue
+    for forge in "${forges[@]}"; do
+      # A GitHub login names repositories on github.com only.
+      [[ $owner != "$(_reg "$f" github)" || $forge == github.com ]] || continue
+      h=$(_ci "$forge") o=$(_ci "$owner")
+      # Also with the path written with a leading slash (git@host:/owner/,
+      # https://host//owner/): the forges accept both.
+      printf '[includeIf "hasconfig:remote.*.url:%s"]\n\tpath = ~/.config/git/guard/%s.gitconfig\n' \
+        "*://*$h*/$o/**" "$id" "*://*$h*//$o/**" "$id" "*$h:$o/**" "$id" "*$h:/$o/**" "$id" >>"$out/guards.part"
+      n=$((n + 1))
+    done
+  done < <(_identity_owners "$id")
+  ((n)) || return 0
+  generated_header "$(profile_rel "$f")" >"$g"
+  printf '# A repository of identity %s outside its directories: no commit, no key,\n' "$id" >>"$g"
+  printf '# and never the primary identity'\''s name or e-mail (ADR 0048).\n' >>"$g"
+  git config -f "$g" user.name "blocked: a repository of identity $id"
+  git config -f "$g" user.email "$id.repository-outside-its-directory@blocked.invalid"
+  git config -f "$g" user.signingkey "/dotfiles-blocked/this-repository-belongs-to-identity-$id--move-it-under-$dir"
+  # A tag no identity can have (a tag is [a-z0-9-]): no route, no key.
+  git config -f "$g" core.sshCommand "ssh -P dotfiles.blocked"
+  git config -f "$g" credential.helper ""
+  git config -f "$g" dotfiles.identity ""
+  git config -f "$g" dotfiles.github ""
+  git config -f "$g" dotfiles.scope blocked
+  git config -f "$g" dotfiles.blocked "$id"
+  echo "$id" >>"$out/guarded"
+}
+
+# _identity_primary_file <outdir> — primary.gitconfig: what the primary identity
+# gives every repository outside the directories. Its identity only (name,
+# e-mail, signing key, tag, account) and its HTTPS push rewrites: not its
+# organisations' rewrites nor its extra settings, which stay in its directories.
+_identity_primary_file() {
+  local out=$1 g=$1/primary.gitconfig src=$1/$PRIMARY.gitconfig k forge
+  generated_header "$(profile_rel "${IDENTITY_FILE[$PRIMARY]}") + PRIMARY_IDENTITY" >"$g"
+  printf '# This machine'\''s primary identity, for every repository outside the\n# identity directories (ADR 0048).\n' >>"$g"
+  for k in user.name user.email user.signingkey core.sshCommand dotfiles.identity dotfiles.github dotfiles.blocked; do
+    git config -f "$g" "$k" "$(git config -f "$src" --get "$k")"
+  done
+  git config -f "$g" dotfiles.scope primary
+  while IFS= read -r forge; do
+    git config -f "$g" "url.git@$forge:.pushInsteadOf" "https://$forge/"
+  done < <(_reg_all "${IDENTITY_FILE[$PRIMARY]}" forge)
 }
 
 # _identity_generate <id> <outdir> — write <id>.gitconfig and <id>.ssh.conf,
@@ -135,7 +249,7 @@ _identity_generate() {
   local -a forges orgs
   name=$(_reg "$f" name)
   key=$(_reg "$f" key)
-  tag=$(_reg "$f" tag)
+  tag=$(_identity_tag "$id")
   github=$(_reg "$f" github)
   mapfile -t forges < <(_reg_all "$f" forge)
   mapfile -t orgs < <(_reg_all "$f" org)
@@ -173,15 +287,17 @@ _identity_generate() {
   # Written even when empty: an identity nested in another's directory must
   # not inherit that identity's account through the earlier include.
   git config -f "$g" dotfiles.github "$github"
-  if [[ -n $tag ]]; then
-    printf '# Every git ssh operation in this identity'\''s directories carries tag "%s" -> ssh picks %s.\n' "$tag" "$key" >>"$g"
-    git config -f "$g" core.sshCommand "ssh -P $tag"
+  # Where this identity applies: its directories (the primary's fallback and the
+  # guards say otherwise in identities.gitconfig), and no guard (ADR 0048).
+  git config -f "$g" dotfiles.scope directory
+  git config -f "$g" dotfiles.blocked ""
+  # Every identity carries its tag, so none inherits another's (the fallback's,
+  # a parent directory's): the key follows the directory (ADR 0003, 0048).
+  printf '# Every git ssh operation in this identity'\''s directories carries tag "%s" -> ssh picks %s.\n' "$tag" "$key" >>"$g"
+  git config -f "$g" core.sshCommand "ssh -P $tag"
+  if [[ $id != "$ROUTE" ]]; then
     printf '# Never let a global credential helper authenticate HTTPS as another identity.\n' >>"$g"
     git config -f "$g" credential.helper ""
-  else
-    printf '# Default identity: explicitly NO tag, so that a directory nested inside a\n' >>"$g"
-    printf '# tagged identity'\''s directory does not inherit that tag (and its key).\n' >>"$g"
-    git config -f "$g" core.sshCommand ssh
   fi
   for forge in "${forges[@]}"; do
     # The organisation's HTTPS URLs become SSH; the key still comes from the
@@ -204,17 +320,18 @@ _identity_generate() {
   # -- ssh route (absolute paths: ssh expands ~ from passwd, not $HOME) --
   {
     generated_header "$src"
-    if [[ -n $tag ]]; then
-      # No "<forge>-<tag>" alias: an alias would let a URL choose the key and
-      # would escape the forge's pinned host keys (ADR 0023).
-      printf 'Match host %s tagged %s\n' "$forges_csv" "$tag"
-    else
-      printf '# Default identity: only for the real forge name and only without any tag.\n'
+    # No "<forge>-<tag>" alias: an alias would let a URL choose the key and
+    # would escape the forge's pinned host keys (ADR 0023).
+    printf 'Match host %s tagged %s\n' "$forges_csv" "$tag"
+    printf '    User git\n    IdentityFile %s/.ssh/%s\n' "$HOME" "$key"
+    if [[ $id == "$ROUTE" ]]; then
+      printf '# The plain route (no tag), owned by this machine'\''s primary identity: only\n'
+      printf '# for the real forge name and only without any tag (ADR 0048).\n'
       # `?*`, not `*`: OpenSSH before 10 compares a missing tag as "", which
       # `*` matches — `!tagged *` would then never match there (ADR 0046).
       printf 'Match host %s originalhost %s !tagged ?*\n' "$forges_csv" "$forges_csv"
+      printf '    User git\n    IdentityFile %s/.ssh/%s\n' "$HOME" "$key"
     fi
-    printf '    User git\n    IdentityFile %s/.ssh/%s\n' "$HOME" "$key"
   } >"$out/$id.ssh.conf"
 
   # -- includeIf rows; sorted by depth later so the most specific dir wins --
@@ -242,12 +359,15 @@ module_install() {
   mapfile -t ids < <(_identity_ids)
   ((${#ids[@]})) || die "no identities in the profile (identity/*.conf in: $(profile_dirs | tr '\n' ' '))"
   _identity_validate "${ids[@]}"
+  _identity_roles "${ids[@]}"
 
   out=$(mktemp -d)
   # shellcheck disable=SC2064  # expand now: $out is local
   trap "rm -rf '$out'" EXIT
   : >"$out/includes.tsv"
   : >"$out/forges"
+  : >"$out/guards.part"
+  : >"$out/guarded"
   generated_header "the profile's identity/*.conf + $(tildify "$history")" >"$out/allowed_signers"
   for id in "${ids[@]}"; do _identity_generate "$id" "$out"; done
   # Rotated/retired keys (with valid-before=...) keep old signatures verifiable.
@@ -258,21 +378,49 @@ module_install() {
   local cond=gitdir
   [[ $_PLATFORM_OS != darwin ]] || cond=gitdir/i
 
-  # includeIf, shallowest first: git applies later includes over earlier ones,
-  # so the MOST SPECIFIC directory wins — never the registry file name order.
+  # identities.gitconfig, in three parts; git applies later entries over
+  # earlier ones (ADR 0048):
+  #   1. the primary identity, in every repository (absent without one);
+  #   2. guards: another identity's repository, outside its directories, stops;
+  #   3. the directories, shallowest first, so the MOST SPECIFIC one wins —
+  #      over the primary and the guards too, never by registry file order.
   {
-    generated_header "the profile's identity/*.conf"
-    printf '# Ordered by directory depth: a nested directory overrides its parent.\n'
+    generated_header "the profile's identity/*.conf + PRIMARY_IDENTITY in $(tildify "$DOTFILES_LOCAL_ENV")"
+    printf '[dotfiles]\n'
+    [[ -z ${PRIMARY_IDENTITY:-} ]] || printf '\tprimary = %s\n' "${PRIMARY:-none}"
+    printf '\troute = %s\n' "$ROUTE"
+  } >"$out/head.part"
+  : >"$out/primary.part"
+  if [[ -n $PRIMARY ]]; then
+    for id in "${ids[@]}"; do [[ $id == "$PRIMARY" ]] || _identity_guard "$id" "$out"; done
+    _identity_primary_file "$out"
+    # Every repository ("gitdir:/"), and nothing outside a repository: a tool
+    # that reads user.email in a client's directory before `git init` (npm
+    # init, cargo new) must not get the primary's e-mail.
+    {
+      printf '# This machine'\''s primary identity: every repository, wherever it is,\n# unless a guard or a directory below says otherwise.\n'
+      printf '[includeIf "%s:/"]\n\tpath = ~/.config/git/primary.gitconfig\n' "$cond"
+    } >"$out/primary.part"
+  fi
+  if [[ -s $out/guards.part ]]; then
+    { printf '# Guards: a repository of another identity, outside its directories.\n' && cat "$out/guards.part"; } >"$out/guards.tmp"
+    mv "$out/guards.tmp" "$out/guards.part"
+  fi
+  {
+    printf '# Directories, ordered by depth: a nested directory overrides its parent.\n'
     sort -t$'\t' -k1,1n -k2,2 "$out/includes.tsv" | while IFS=$'\t' read -r depth dir id; do
       printf '[includeIf "%s:%s/"]\n\tpath = ~/.config/git/identity/%s.gitconfig\n' "$cond" "$dir" "$id"
     done
-  } >"$out/identities.gitconfig"
+  } >"$out/dirs.part"
+  cat "$out/head.part" "$out/primary.part" "$out/guards.part" "$out/dirs.part" >"$out/identities.gitconfig"
 
   # The same directory → identity mapping for tools that run OUTSIDE a git
-  # repository (bin/gh-identity before a clone). Most specific directory last.
+  # repository (bin/gh-identity before a clone). Most specific directory last;
+  # the primary, if any, as "/": every directory no other row claims.
   {
     generated_header "the profile's identity/*.conf"
-    printf '# directory<TAB>identity<TAB>GitHub login (empty: none) — for tools outside git (ADR 0018)\n'
+    printf '# directory<TAB>identity<TAB>GitHub login (empty: none) — for tools outside git (ADR 0018, 0048)\n'
+    [[ -z $PRIMARY ]] || printf '/\t%s\t%s\n' "$PRIMARY" "$(_reg "${IDENTITY_FILE[$PRIMARY]}" github)"
     sort -t$'\t' -k1,1n -k2,2 "$out/includes.tsv" | while IFS=$'\t' read -r depth dir id; do
       printf '%s\t%s\t%s\n' "$(_expand "${dir%/}")" "$id" "$(_reg "${IDENTITY_FILE[$id]}" github)"
     done
@@ -290,6 +438,7 @@ module_install() {
 
   ensure_dir "$HOME/.ssh/config.d" 700
   ensure_dir "$HOME/.config/git/identity"
+  ensure_dir "$HOME/.config/git/guard"
   put_file "$out/forges.ssh.conf" "$HOME/.ssh/config.d/10-forges.conf" 600
   put_file "$out/identities.gitconfig" "$HOME/.config/git/identities.gitconfig" 644
   put_file "$out/allowed_signers" "$HOME/.config/git/allowed_signers" 644
@@ -298,6 +447,14 @@ module_install() {
     put_file "$out/$id.gitconfig" "$HOME/.config/git/identity/$id.gitconfig" 644
     put_file "$out/$id.ssh.conf" "$HOME/.ssh/config.d/20-identity-$id.conf" 600
   done
+  if [[ -n $PRIMARY ]]; then
+    put_file "$out/primary.gitconfig" "$HOME/.config/git/primary.gitconfig" 644
+  elif [[ -e $HOME/.config/git/primary.gitconfig ]]; then
+    remove_file "$HOME/.config/git/primary.gitconfig"
+  fi
+  while IFS= read -r id; do
+    put_file "$out/guard-$id.gitconfig" "$HOME/.config/git/guard/$id.gitconfig" 644
+  done <"$out/guarded"
   cut -f2 "$out/includes.tsv" | while IFS= read -r dir; do ensure_dir "$(_expand "$dir")"; done
 
   # Offboarding: generated files whose registry entry is gone are removed.
@@ -308,6 +465,11 @@ module_install() {
     id=${id%.gitconfig}
     id=${id%.conf}
     [[ -n ${IDENTITY_FILE[$id]:-} ]] || remove_file "$f"
+  done
+  # Guards no longer generated (the identity left, or the primary changed).
+  for f in "$HOME"/.config/git/guard/*.gitconfig; do
+    [[ -e $f ]] || continue
+    grep -qxF "$(basename "$f" .gitconfig)" "$out/guarded" || remove_file "$f"
   done
 
   # Retired command (ADR 0047): `dotfiles doctor identity` does what it did.

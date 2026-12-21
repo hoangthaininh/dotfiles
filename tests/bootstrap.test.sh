@@ -44,8 +44,9 @@ out=$("$B" --dry-run --yes --no-sudo --profile example --dir "$dir" 2>&1) || fai
 [[ ! -e $dir ]] || fail "--dry-run created the engine directory"
 
 # --- the whole machine, unattended ------------------------------------------------------
-out=$("$B" --yes --no-sudo --profile example --dir "$dir" 2>&1) || fail "bootstrap failed: $out"
+out=$("$B" --yes --no-sudo --profile example --primary globex --dir "$dir" 2>&1) || fail "bootstrap failed: $out"
 assert_contains "$out" "engine: v9.9.9 (signature verified)" "the release is verified"
+grep -qx 'PRIMARY_IDENTITY=globex' "$DOTFILES_LOCAL_ENV" || fail "--primary did not choose the machine's primary identity"
 assert_contains "$out" "WARNING: test override in the environment: BOOTSTRAP_ALLOWED_SIGNERS=$signers" "a replaced trust anchor is announced"
 assert_contains "$out" "WARNING: test override in the environment: BOOTSTRAP_REPO=$src" "a replaced source is announced"
 assert_eq "$(git -C "$dir" describe --tags)" v9.9.9 "the engine is at the release"

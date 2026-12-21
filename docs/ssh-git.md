@@ -18,7 +18,7 @@ Tested on Ubuntu 26.04 LTS (OpenSSH 10.2p1, Git 2.53, gcr 3.41, uutils coreutils
 
 ## Overview
 
-The **directory** a repository lives in decides everything about who you are in it: commit email, signing key and the SSH key used to push. You never switch accounts by hand.
+The **directory** a repository lives in decides everything about who you are in it: commit email, signing key and the SSH key used to push. Everywhere else, the machine's **primary identity** does — the one you chose for this machine — or nobody. You never switch accounts by hand.
 
 ### Invariants
 
@@ -27,7 +27,7 @@ The configuration exists to keep these four statements true. `./doctor` checks e
 | | Invariant | Mechanism |
 |---|---|---|
 | **I1** | One directory → one identity, for email **and** SSH key, from one source | `includeIf "gitdir:<dir>/"` (on macOS `gitdir/i:`, as its disk ignores case: ADR 0045) loads the identity file, which sets email, signing key and `core.sshCommand = ssh -P <tag>` |
-| **I2** | Every off-route path **stops** instead of silently using another identity | No global `user.email` + `user.useConfigOnly`; `Host *`: `IdentitiesOnly yes` and `IdentityFile none` (no implicit `~/.ssh/id_*` keys); routes are selected by tag, never by URL or alias |
+| **I2** | Outside the identity directories, a repository is the **whole** primary identity or stops; a repository of another identity stops; nothing ever mixes two identities | `primary.gitconfig` in every repository (`includeIf "gitdir:/"`), or none (`PRIMARY_IDENTITY=none`) + `user.useConfigOnly`; guards on the other identities' remotes ([ADR 0048](adr/0048-primary-identity-per-machine.md)); `Host *`: `IdentitiesOnly yes` and `IdentityFile none` (no implicit `~/.ssh/id_*` keys); routes are selected by tag, never by URL or alias |
 | **I3** | No key ever leaves this machine | `ForwardAgent no` for every host |
 | **I4** | No host key is trusted on first use for the forges | Keys pinned in the repo (`ssh/known_hosts.pinned`); every forge in the registry uses only that file with `StrictHostKeyChecking yes`; no alias of a forge exists, and the doctor fails on one |
 
@@ -35,12 +35,30 @@ The configuration exists to keep these four statements true. `./doctor` checks e
 
 | Identity | Directory | Tag | Key | Forges |
 |---|---|---|---|---|
-| `personal` (default) | `~/Workspace/personal/` | — | `id_ed25519_personal` | github.com (GitLab: add `forge = gitlab.com` when needed — already pinned) |
+| `personal` (primary on a personal machine) | `~/Workspace/personal/` | `personal` (its id) | `id_ed25519_personal` | github.com (GitLab: add `forge = gitlab.com` when needed — already pinned) |
 | `globex` (Globex Corp) | `~/Workspace/clients/globex/` | `globex` | `id_ed25519_globex` | github.com |
 
 Defined in your profile's `identity/` (`profile/identity/`; a fictional example: [`examples/profile/identity/`](../examples/profile/identity/)) and any other profile layer ([ADR 0026](adr/0026-engine-and-profile-layers.md)). Emails come from `local.env`.
 
-A repository anywhere else **cannot commit** (`no email was given and auto-detection is disabled`). That is the design, not a bug. Fetching and pushing existing commits to github.com there still works, with the default (personal) key: the default identity owns the plain forge name.
+### The machine's primary identity
+
+Each machine chooses, once, which identity it belongs to: `PRIMARY_IDENTITY` in `local.env`, asked by the bootstrap and by `dotfiles identity add`, set with `dotfiles identity primary <id>|none` ([ADR 0048](adr/0048-primary-identity-per-machine.md)).
+
+| Machine | `PRIMARY_IDENTITY` | A repository outside every identity directory (`/tmp`, a tool's own clone, another disk) |
+|---|---|---|
+| Your own laptop | `personal` | commits, signs and pushes as `personal`; `gh` runs as its account |
+| A company's laptop, same profile | `globex` | the same, as `globex`; `personal` keeps its directory |
+| Strict | `none` | **cannot commit** (`no email was given and auto-detection is disabled`) and is offered no key |
+| Not chosen yet | (unset) | as `none` for commits, while the profile's identity without a tag keeps the plain route; `./install` warns |
+
+The primary identity owns the plain route too: a bare `ssh -T github.com` uses its key.
+Outside any repository git gives no identity at all, so a tool that reads it in a client's directory before `git init` (`npm init`, `cargo new`) gets nothing.
+
+**Another identity's repository is still protected.** A **guard** stops a repository whose remote belongs to another identity — an `org` it declares, or its `github` login, in any URL form and any case — when it lies outside that identity's directories: no commit (signing fails with a message saying which identity and where to move it), no key, and neither the primary's name nor its e-mail, even with `--no-gpg-sign`. `gh` refuses there, and the prompt says `blocked: belongs to <id>`. Owners the primary declares too are not guarded.
+
+What a guard cannot see: an organisation the identity does not list (declare every organisation of a client in its identity), a repository with no remote yet, a `pushurl`, and git clients that ignore `includeIf "hasconfig:"` (libgit2, JGit, go-git). The directory stays the rule: clone a client's repositories into its directory.
+
+`dotfiles identity which [path]` tells which identity a repository there commits as, and why; `dotfiles identity list` shows each identity's role.
 
 ### What happens on `git clone`
 
@@ -197,7 +215,9 @@ How it works:
 | Situation | gh runs as |
 |---|---|
 | In an identity directory whose registry entry has `github = <login>` | `<login>`; if gh is not logged in to it, gh **refuses to run** with instructions (never as another account) |
-| Outside every identity directory, or identity without `github` | gh's active account, unchanged |
+| Outside every identity directory | The primary identity's `github` login ([ADR 0048](adr/0048-primary-identity-per-machine.md)); none, or no `github`: gh's active account, unchanged |
+| A repository a guard blocks (another identity's, outside its directories) | gh **refuses to run** |
+| Identity without `github` | gh's active account, unchanged |
 | `gh auth …` | Unchanged: login, status and switch behave as usual |
 | `GH_TOKEN` / `GITHUB_TOKEN` already set, or `GH_HOST` other than github.com | Unchanged |
 
@@ -252,7 +272,8 @@ dotfiles identity add
 ```
 
 It derives the id from the name (in any language: `Công ty Á Châu` → `cong-ty-a-chau`), suggests a directory next to your most recent identity's, fills the commit name and a noreply e-mail from the GitHub account when `gh` is logged in to it, creates the key with a passphrase, writes the file to your own profile layer only after the engine accepts it, runs `./install`, and can add the key to the GitHub account for authentication and signing (`--register`).
-Every question has a flag, and `--yes` asks nothing (for scripts and company provisioning); `--dry-run` prints the file. `dotfiles identity list` shows every identity with its key status.
+While the machine has no primary identity, it also asks whether the new one is it (`--primary` / `--no-primary`).
+Every question has a flag, and `--yes` asks nothing (for scripts and company provisioning); `--dry-run` prints the file. `dotfiles identity list` shows every identity with its role and key status.
 
 By hand, the same result:
 
@@ -267,7 +288,7 @@ By hand, the same result:
    ```ini
    [identity]
    	dir = ~/Workspace/clients/acme      ; repeat `dir` for more directories
-   	tag = acme                          ; omit for THE default identity (at most one)
+   	tag = acme                          ; optional: the id when omitted
    	name = <name shown in commits>
    	key = id_ed25519_acme
    	passphrase = required               ; enforced by the doctor
@@ -286,7 +307,7 @@ By hand, the same result:
 | Field | Required | Repeatable | Meaning |
 |---|---|---|---|
 | `dir` | yes | yes | Directories whose repositories use this identity (`~/` or absolute). |
-| `tag` | no | no | SSH route tag. At most one identity may omit it: the default, used for a plain `ssh github.com`. |
+| `tag` | no | no | SSH route tag; the id when omitted. Unique. A plain `ssh github.com` (no tag) uses the machine's primary identity ([ADR 0048](adr/0048-primary-identity-per-machine.md)). |
 | `name` | yes | no | `user.name` for commits. |
 | `key` | yes | no | Key file name in `~/.ssh`: a plain file name, never a path, never an OpenSSH default name. |
 | `passphrase` | no | no | Absent or `required`: the doctor fails on an unencrypted key. `optional` is the only way out ([ADR 0035](adr/0035-profile-format-v1.md)). |
@@ -294,7 +315,7 @@ By hand, the same result:
 | `forge` | yes | yes | SSH hosts this identity pushes to. Each must have a pinned host key. |
 | `org` | no | yes | Organisations/groups (GitLab subgroups as `a/b`) whose `https://` URLs are rewritten to SSH. |
 | `github` | no | no | GitHub login that `gh` uses in this identity's directories ([GitHub CLI](#github-cli-gh)). Requires `forge = github.com`. |
-| other sections | no | — | Copied into the identity's git config. `user.name`, `user.email`, `user.signingkey`, `core.sshCommand`, `credential.*`, `url.*`, `gpg.*`, `include*`, `dotfiles.*` are reserved and rejected. |
+| other sections | no | — | Copied into the identity's git config, for its directories only (not into the primary's fallback). `user.*`, `author.*`, `committer.*`, `core.sshCommand`, `credential.*`, `url.*`, `gpg.*`, `include*`, `dotfiles.*` are reserved and rejected. |
 
 The file name is the id: 2–32 characters of `a-z 0-9 -`, starting with a letter, not ending with `-`, not a reserved word (`default`, `none`, `all`, `root`, `profile`, `engine`).
 The e-mail comes from `EMAIL_<ID>` in `local.env` (`<ID>` = the id upper-cased, `-` → `_`), else from `email` in the file, else `./install` asks.
@@ -307,7 +328,9 @@ The e-mail comes from `EMAIL_<ID>` in `local.env` (`<ID>` = the id upper-cased, 
 | One account on several forges | Repeat `forge`; one key serves all of them. |
 | One identity, several directories | Repeat `dir`. |
 | A directory **inside** another identity's directory | The **most specific directory wins**, whatever the file names: includes are ordered by depth. |
-| The default identity nested inside a tagged one (e.g. a catch-all `~/Workspace`) | The default sets `core.sshCommand = ssh` explicitly, so it never inherits the parent's tag. |
+| An identity nested inside another's directory (e.g. a catch-all `~/Workspace`) | Every identity sets its own tag, GitHub account (empty when none) and scope, so it never inherits the parent's. |
+| The machine's primary identity, and a directory | The directory wins: the primary applies only where no identity directory does. |
+| Another identity's repository inside the primary's directory | The directory wins: it commits as the primary. The guard protects only the rest of the machine. |
 | The same directory claimed twice | Refused at install. |
 
 The registry is validated before anything is written: unique tags, at most one default, no duplicate directories, no OpenSSH default key names, every forge pinned, no reserved keys in extra settings.
@@ -330,13 +353,13 @@ An identity whose forge is not pinned is refused by `./install`; an unpinned hos
 
 ### A repository outside every identity directory
 
-Commits there are refused by design. If the repository cannot be moved, attach an identity to that one repository — the **whole** identity file, never just an email:
+It commits as the machine's primary identity; with `PRIMARY_IDENTITY=none`, or in a repository a guard blocks, it cannot commit. To give that one repository another identity, attach the **whole** identity file, never just an email:
 
 ```bash
 git config --local include.path ~/.config/git/identity/<id>.gitconfig
 ```
 
-Setting only `user.email` locally would sign with no key and push with the default route — a split identity the doctor cannot see.
+It is read after the guards and the primary, so it wins over both. Setting only `user.email` locally would sign and push with another identity's key — a split identity the doctor cannot see.
 
 ### Rotate a key
 
@@ -475,7 +498,8 @@ Start with `./doctor`: the first FAIL is usually the cause.
 |---|---|
 | `Permission denied (publickey)` | `ssh -v [-P <tag>] -T <host> 2>&1 \| grep -E 'Offering\|Will attempt'`. No line = no route matched (wrong tag? alias not declared?). Right key but refused = not registered on the forge. |
 | Git asks for the passphrase all the time | `echo $SSH_AUTH_SOCK` must point at `…/gcr/ssh` ([P3](#p3-ssh_auth_sock-changes-between-logins)). |
-| `no email was given and auto-detection is disabled` | The repo is outside every identity directory. Fail-closed working as designed. |
+| `no email was given and auto-detection is disabled` | The repo is outside every identity directory and the machine has no primary identity (`dotfiles identity primary`). |
+| `Couldn't load public key /dotfiles-blocked/…belongs-to-identity-<id>…` | A guard: the repository's remote belongs to `<id>` and it is outside `<id>`'s directories. Move it there, or attach that identity (above). `dotfiles identity which` explains. |
 | HTTPS clone asks for a password under `clients/globex` | URL did not match `insteadOf` (case? [P7](#p7-insteadof-is-case-sensitive)). Clone with `git@github.com:…`; it still goes through `-P globex`. |
 | Commit shows *Unverified* on GitHub | Key not added a second time as **Signing Key**, or commit email ≠ an email of that account. |
 | `No principal matched` | `allowed_signers` is stale (`./install`); for old commits check `allowed_signers.history`. |
@@ -499,30 +523,36 @@ Start with `./doctor`: the first FAIL is usually the cause.
 | `~/.config/git/config`, `~/.config/git/ignore` | symlink | `git/config`, `git/ignore` |
 | `~/.config/git/delta.gitconfig` | symlink, **only while delta is installed** | `git/delta.gitconfig` |
 | `~/.gitconfig` | created once, never touched again | machine-local layer, untracked |
-| `~/.config/git/identities.gitconfig` | generated | registry (`includeIf` per directory, ordered by depth) |
+| `~/.config/git/identities.gitconfig` | generated | the primary identity (`includeIf "gitdir:/"`), the guards (`includeIf "hasconfig:remote.*.url:…"`), then `includeIf` per directory, ordered by depth |
+| `~/.config/git/primary.gitconfig` | generated, **only with a primary identity** | its name, e-mail, signing key, tag, account and push rewrites |
+| `~/.config/git/guard/<id>.gitconfig` | generated, **only with a primary identity** | per other identity with an `org` or `github`: what a repository of it outside its directories gets |
 | `~/.config/git/identity/<id>.gitconfig` | generated | registry + `EMAIL_<ID>`; also `dotfiles.identity` (shown by the prompt) and `dotfiles.github` (used by gh) |
 | `~/.config/git/allowed_signers` | generated | registry + `~/.ssh/<key>.pub` + `allowed_signers.history` |
 | `~/.local/bin/dotfiles` | symlink | `bin/dotfiles` (`dotfiles doctor identity` runs `identity/doctor`) |
 | `~/.local/bin/gh` | symlink, **only while a real gh is installed** | `bin/gh-identity` |
-| `~/.config/dotfiles/identities.tsv` | generated | registry: directory → identity → GitHub login, for tools outside a repository |
+| `~/.config/dotfiles/identities.tsv` | generated | registry: directory → identity → GitHub login, for tools outside a repository; `/` for the primary identity |
 | `~/.local/state/dotfiles/backup/<time>-<pid>/` | backups | anything `./install` replaced |
 
 ### SSH routing matrix
 
 | ssh invocation | Key offered | Why |
 |---|---|---|
-| `ssh github.com` | `personal` | default route: real forge name, no tag |
+| `ssh github.com` | `personal` | plain route: real forge name, no tag — the machine's primary identity (`none`: no key) |
+| `ssh -P personal github.com` (Git under `personal/` or as the primary) | `personal` | `Match host github.com tagged personal` |
+| `ssh -P dotfiles.blocked github.com` (a guarded repository) | **none** | no identity can have that tag |
 | `ssh -P globex github.com` (Git under `clients/globex/`) | `globex` | `Match host github.com tagged globex` |
 | `ssh github.com-globex` | **none** (no such host) | there are no forge aliases ([ADR 0023](adr/0023-review-hardening.md)) |
 | `ssh -P globex gitlab.com`, `ssh gitlab.com` | **none** | no identity routes GitLab yet → stops |
 | `ssh -P typo github.com` | **none** | no route; `IdentityFile none` stops OpenSSH's default `~/.ssh/id_*` even if such files exist |
 | new alias with `HostName github.com`, nothing else | **none** | `originalhost` does not match; `IdentitiesOnly` blocks agent keys; `./doctor` fails it as an unpinned forge alias |
 
-### Fail-closed behaviour (measured, Git 2.53)
+### Outside the identity directories (measured, Git 2.53)
 
 | Situation | Result |
 |---|---|
-| `git commit` outside every identity directory | refused — even with `$EMAIL` set |
+| `git commit` outside every identity directory | as the primary identity; with `PRIMARY_IDENTITY=none`, refused — even with `$EMAIL` set |
+| `git commit` in a repository a guard blocks | refused (signing fails); `--no-gpg-sign` records a `blocked.invalid` author, never the primary |
+| `git config user.email` outside any repository | nothing, whatever the primary identity |
 | `git stash` outside every identity directory | works |
 | `git worktree add /tmp/x` from a repo under `clients/globex/` | keeps the globex identity (the worktree's gitdir lives in the main repo) |
 

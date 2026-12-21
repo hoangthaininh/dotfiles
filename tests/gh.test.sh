@@ -32,7 +32,13 @@ run() { (cd "$1" && shift && gh "$@" 2>&1); }
 assert_eq "$(run "$W/personal/r" pr list)" "ran: pr list token=tok-alice" "personal directory → personal account"
 assert_eq "$(run "$W/clients/globex/r" pr list)" "ran: pr list token=tok-alice-globex" "company directory → company account"
 assert_eq "$(run "$W/clients/globex" repo list)" "ran: repo list token=tok-alice-globex" "identity dir itself (no repo) → its account"
-assert_eq "$(run "$HOME/elsewhere/r" pr list)" "ran: pr list token=none" "no identity → gh's active account"
+assert_eq "$(run "$HOME/elsewhere/r" pr list)" "ran: pr list token=tok-alice" "no identity directory → the primary identity's account"
+assert_eq "$(run "$HOME/elsewhere" repo clone x)" "ran: repo clone x token=tok-alice" "no repository, no identity directory → the primary's account"
+# A repository of another identity outside its directories: gh refuses (ADR 0048).
+mkdir -p "$HOME/elsewhere/g" && git -C "$HOME/elsewhere/g" init -q && git -C "$HOME/elsewhere/g" remote add origin git@github.com:Globex-Corp/x.git
+out=$(cd "$HOME/elsewhere/g" && gh pr list 2>&1) && fail "gh ran in a guarded repository"
+assert_contains "$out" "belongs to identity globex" "gh in a guarded repository"
+[[ $out != *ran:* ]] || fail "gh ran in a guarded repository"
 assert_eq "$(run "$W/clients/globex/r" auth status)" "ran: auth status token=none" "gh auth is never redirected"
 assert_eq "$(cd "$W/clients/globex/r" && GH_TOKEN=mine gh pr list)" "ran: pr list token=mine" "explicit GH_TOKEN wins"
 assert_eq "$(cd "$W/clients/globex/r" && GH_HOST=ghe.test gh pr list)" "ran: pr list token=none" "other GH_HOST passes through"

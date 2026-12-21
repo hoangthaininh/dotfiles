@@ -26,7 +26,7 @@ probe() {
 W=$HOME/Workspace
 assert_eq "$(probe "$W/clients/globex/oss/r")" "oss@test.invalid|ssh -P oss|" "nested dir beats its parent"
 assert_eq "$(probe "$W/clients/globex/r")" "work@test.invalid|ssh -P globex|" "parent dir keeps its identity"
-assert_eq "$(probe "$W/personal/r")" "personal@test.invalid|ssh|" "default nested in a tagged catch-all must NOT inherit its tag"
+assert_eq "$(probe "$W/personal/r")" "personal@test.invalid|ssh -P personal|" "an identity nested in a tagged catch-all must NOT inherit its tag"
 assert_eq "$(probe "$W/misc/r")" "ws@test.invalid|ssh -P ws|" "catch-all covers the rest of ~/Workspace"
 assert_eq "$(probe "$HOME/src/acme/r")" "acme@test.invalid|ssh -P acme|input" "second dir + extra git settings"
 assert_eq "$(probe "$W/clients/acme/r")" "acme@test.invalid|ssh -P acme|input" "first dir + extra git settings"

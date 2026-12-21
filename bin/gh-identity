@@ -7,13 +7,15 @@
 # --user`) and is passed as GH_TOKEN to that one gh process only: no
 # `gh auth switch`, no global state, no race between terminals.
 #
-# Passed through unchanged:
+# Outside every identity directory, the account of this machine's primary
+# identity (ADR 0048), if it has one. Passed through unchanged:
 #   - directories without an identity (or whose identity has no `github`);
 #   - `gh auth …` (login, status, switch behave as usual), and commands that
 #     need no account: help, version, completion, config, alias;
 #   - an explicit GH_TOKEN / GITHUB_TOKEN, or GH_HOST other than github.com.
 # Fails closed: if the directory's account is not logged in, gh does not run
-# as whichever account happens to be active.
+# as whichever account happens to be active; in a repository of another
+# identity outside its directories (a guard, ADR 0048), gh does not run.
 #
 # DOTFILES_GH_EXPLAIN=1 gh …  prints the decision instead of running gh.
 # See docs/ssh-git.md#github-cli-gh and docs/adr/0018.
@@ -42,6 +44,7 @@ done
 # Outside a repository git resolves no identity (includeIf needs a repo), yet
 # that is where `gh repo clone` runs. The identity module writes the same
 # directory → identity mapping to identities.tsv; the most specific match wins.
+# A row for "/" (the primary identity) matches every directory, least specifically.
 lookup() {
   local map=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/identities.tsv
   local here phys best='' len=0 dir real_dir id gh p d
@@ -55,7 +58,8 @@ lookup() {
     # Compare logical and physical spellings of both sides (symlinked dirs).
     real_dir=$(cd -- "$dir" 2>/dev/null && pwd -P) || real_dir=$dir
     for p in "$here" "$phys"; do
-      for d in "$dir" "$real_dir"; do
+      for d in "${dir%/}" "${real_dir%/}"; do
+        # "/" becomes "": every absolute path is under it.
         if [[ $p == "$d" || $p == "$d"/* ]] && ((${#dir} > len)); then
           best=$id$'\t'$gh len=${#dir}
         fi
@@ -83,7 +87,13 @@ decide() {
     echo "passthrough: GH_HOST=$GH_HOST"
     return
   }
-  local id login row
+  local id login row blocked
+  # A repository of another identity, outside its directories: gh would act as
+  # the wrong account, whichever it chose (ADR 0048).
+  if blocked=$(git config --get dotfiles.blocked 2>/dev/null) && [[ -n $blocked ]]; then
+    echo "blocked: this repository belongs to identity $blocked, outside its directories"
+    return
+  fi
   # Inside a repository its git config decides (it may include an identity by hand).
   if id=$(git config --get dotfiles.identity 2>/dev/null); then
     login=$(git config --get dotfiles.github 2>/dev/null) || login=
@@ -104,6 +114,13 @@ decision=$(decide "$@")
 if [[ -n ${DOTFILES_GH_EXPLAIN:-} ]]; then
   printf '%s\n' "$decision"
   exit 0
+fi
+if [[ $decision == blocked:* ]]; then
+  {
+    echo "gh: ${decision#blocked: } — move it there, or attach that identity to it:"
+    echo "    git config --local include.path ~/.config/git/identity/<id>.gitconfig   (docs/ssh-git.md)"
+  } >&2
+  exit 1
 fi
 [[ $decision == account:* ]] || exec "$real" "$@"
 

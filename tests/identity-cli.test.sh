@@ -80,7 +80,8 @@ refuse "--id 'personal'" --name Pete --id personal --email x@test.invalid
 refuse "--dir '~/Workspace/personal'" --name Quinn --dir '~/Workspace/personal' --email x@test.invalid
 refuse "--email 'nope'" --name Rhea --email nope
 refuse "has no pinned host key" --name Sven --email s@test.invalid --forge git.unpinned.test
-refuse "a default identity already" --name Tess --email t@test.invalid --default
+refuse "primary identity is 'personal' already" --name Tess --email t@test.invalid --primary
+refuse "primary identity is 'personal' already" --name Tess --email t@test.invalid --default
 # The engine's own rules still apply; a refused file is not kept.
 refuse "the engine refused this identity" --name Ulla --email u@test.invalid --forge gitlab.com --github alice
 [[ ! -e $L/identity/ulla.conf ]] || fail "a file the engine refused was kept"
@@ -101,7 +102,9 @@ assert_contains "$out" "gh is not logged in to alice" "register needs the accoun
 out=$("$D" identity list 2>&1)
 assert_contains "$out" "acme-corp" "list shows the new identity"
 assert_contains "$out" "id_ed25519_acme-corp (ok)" "list shows the key status"
-assert_contains "$out" "personal       default" "list shows the default"
+assert_contains "$out" "personal       primary" "list shows the primary identity"
+assert_contains "$out" "globex         dir" "list shows a directory identity"
+assert_contains "$out" "primary identity: personal" "list says which identity is this machine's"
 
 # --- remove: offboarding keeps old signatures verifiable -----------------------------
 ssh-keygen -q -t ed25519 -N '' -C t -f "$HOME/.ssh/id_ed25519_wayne"

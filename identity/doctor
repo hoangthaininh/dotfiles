@@ -54,7 +54,8 @@ AS=''                    # the allowed signers file (Git — global)
 GH_REAL='' GH_WRAPPER='' # the real gh, and the wrapper when it is in place (GitHub CLI)
 IDS=()                   # "dir|file", one row per includeIf (discovered)
 ALL_FORGES=()            # every forge of every identity
-TAGGED=()                # "tag|forge forge…" per tagged identity
+TAGGED=()                # "tag|forge forge…" per identity (every identity is tagged, ADR 0048)
+PRIMARY='' ROUTE=''      # this machine's primary identity; the plain route's owner (identities.gitconfig)
 
 # ─── Helpers ──────────────────────────────────────────────────────────────
 reg() { printf '%s' "${REG[$1]:-/nonexistent}"; }
@@ -231,18 +232,180 @@ check_files() {
 # outside any repository (gg). NOT `git config --global`: once ~/.gitconfig
 # exists, --global reads only that file and silently ignores the XDG file (git 2.53).
 check_git_global() {
-  sec "Git — global (fail-closed)"
-  ok "no global user.email" test -z "$(gg --get user.email)"
+  local sc o k bad='' helpers='' v
+  sec "Git — global"
+  # The keys that say who commits, with which key and through which helper come
+  # only from the generated identity files (the directories', the primary's,
+  # the guards'). ~/.gitconfig is read AFTER them and would override every
+  # identity and guard (`gh auth setup-git` writes a helper there). The system
+  # file is read BEFORE them: only what no identity file sets can leak from it
+  # (author.*, committer.*, a user.* while strict); a helper there (macOS's
+  # osxkeychain) is reported, not failed (ADR 0048).
+  while IFS=$'\t' read -r sc o k; do
+    o=${o#file:}
+    k=${k%% *}
+    case $sc:$o in
+      global:"$HOME"/.config/git/identity/*.gitconfig | global:"$HOME"/.config/git/guard/*.gitconfig | global:"$HOME/.config/git/primary.gitconfig") ;;
+      # The tracked config's own two: fail closed, and sign.
+      global:"$HOME/.config/git/config") [[ $k == user.useconfigonly || $k == commit.gpgsign ]] || bad+=" $k ($o)" ;;
+      system:*) if [[ $k == credential.*helper || $k == core.sshcommand || $k == commit.gpgsign ]]; then helpers+=" $k ($o)"; else bad+=" $k ($o)"; fi ;;
+      *) bad+=" $k ($o)" ;;
+    esac
+  done < <(gg --show-scope --show-origin --get-regexp '^(user|author|committer)\.|^credential\..*helper$|^core\.sshcommand$|^commit\.gpgsign$')
+  if [[ -z $bad ]]; then pass "no global user.email, author, signing key, sshCommand or credential helper (only identity files set them)"; else
+    fail "no global user.email: who-commits keys set outside the engine's files:$bad — remove them (identities are per directory and per machine, ADR 0048)"
+  fi
+  [[ -z $helpers ]] || warn "set by the system's git config (read before the identities, which override what they set):$helpers"
+  # The environment overrides every file: one variable undoes every identity and guard.
+  bad=''
+  for v in GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL; do
+    [[ -z ${!v:-} ]] || bad+=" $v"
+  done
+  if [[ -n $bad ]]; then fail "the environment sets$bad — it overrides every identity: unset it (and find who exports it)"; else
+    pass "no GIT_AUTHOR_*/GIT_COMMITTER_* in the environment"
+  fi
   ok "user.useConfigOnly = true" test "$(gg --type=bool --get user.useConfigOnly)" = true
   ok "gpg.format = ssh, commit.gpgsign = true" \
     test "$(gg --get gpg.format)/$(gg --type=bool --get commit.gpgsign)" = ssh/true
   AS=$(expand "$(gg --get gpg.ssh.allowedSignersFile)")
   ok "allowed signers file exists ($AS)" test -r "$AS"
   [[ -n $(gg --get core.fsmonitor) ]] && warn "core.fsmonitor is set — it does nothing on Linux"
+  PRIMARY=$(gg --get dotfiles.primary)
+  ROUTE=$(gg --get dotfiles.route)
+  [[ $PRIMARY != none ]] || PRIMARY=''
   git init -q "$TMP/outside"
-  if git -C "$TMP/outside" -c commit.gpgsign=false commit -q --allow-empty -m probe >/dev/null 2>&1; then
-    fail "a repo OUTSIDE every identity dir can commit → identity leaks (GIT_AUTHOR_* set?)"
-  else pass "a repo outside every identity dir cannot commit"; fi
+  if [[ -z $PRIMARY ]]; then
+    if [[ -z $(gg --get dotfiles.primary) ]]; then
+      warn "no primary identity chosen for this machine (PRIMARY_IDENTITY): dotfiles identity primary <id>|none"
+    else info "primary identity: none (strict)"; fi
+    if git -C "$TMP/outside" -c commit.gpgsign=false commit -q --allow-empty -m probe >/dev/null 2>&1; then
+      fail "a repo OUTSIDE every identity dir can commit → identity leaks (GIT_AUTHOR_* set?)"
+    else pass "a repo outside every identity dir cannot commit"; fi
+  else
+    check_primary
+  fi
+}
+
+# check_primary — outside every identity directory (here: a repository in the
+# doctor's scratch space), the WHOLE primary identity applies (ADR 0048).
+check_primary() {
+  local file=$HOME/.config/git/identity/$PRIMARY.gitconfig k want got d
+  sec "Primary identity '$PRIMARY'  ${D}outside every identity directory${N}"
+  [[ -r $file ]] || {
+    fail "primary identity file not readable: $file"
+    return 0
+  }
+  for k in user.email user.signingkey core.sshCommand dotfiles.identity dotfiles.github; do
+    want=$(git config -f "$file" --get "$k")
+    got=$(git -C "$TMP/outside" config --get "$k" 2>/dev/null)
+    if [[ $got == "$want" ]]; then pass "$k here is the primary's${want:+ ($want)}"; else
+      fail "$k here is '$got', not the primary's '$want' — included before the directories, or overridden?"
+    fi
+  done
+  # Everywhere: under $HOME too, not only in the scratch space (unless an
+  # identity claims $HOME itself).
+  d=$(mktemp -d "$HOME/.dotfiles-doctor.XXXXXX")
+  PROBES+=("$d")
+  git init -q "$d"
+  if [[ $(git -C "$d" config --get dotfiles.scope) == directory ]]; then
+    info "an identity claims \$HOME itself: the primary applies nowhere under it"
+  else
+    ok "a repository under \$HOME, outside the identity directories, is the primary too" \
+      test "$(git -C "$d" config --get user.email)" = "$(git config -f "$file" --get user.email)"
+  fi
+  ok "dotfiles.scope here is 'primary' (shown by the prompt)" test "$(git -C "$TMP/outside" config --get dotfiles.scope)" = primary
+  # Only the identity: its organisations' rewrites and its extra settings would
+  # accumulate in every other directory, where nothing can reset them.
+  k=$(git config -f "$HOME/.config/git/primary.gitconfig" --name-only --list 2>/dev/null \
+    | grep -vE '^(user\.(name|email|signingkey)|core\.sshcommand|dotfiles\.[a-z]+|url\..*\.pushinsteadof)$' | paste -sd' ' -)
+  if [[ -z $k ]]; then pass "primary.gitconfig sets only the identity (no rewrites, no extra settings)"; else
+    fail "primary.gitconfig sets only the identity: it also sets $k — ./install identity"
+  fi
+  # Outside any repository the primary does not apply: a tool that reads
+  # user.email in a client's directory before `git init` gets nothing.
+  d=$TMP/norepo
+  ok "outside any repository git gives no e-mail (npm init, cargo new get none)" \
+    test -z "$(GIT_CEILING_DIRECTORIES=$TMP git -C "$d" config --get user.email)"
+}
+
+# check_guards — a repository of another identity, outside its directories,
+# must not commit as the primary: one probe per identity, forge, owner and URL
+# form (ADR 0048). The owners come from the registry, not from the generated
+# guards, so a guard that is missing is found.
+check_guards() {
+  local f id fg owner mine u n p want_email want_name bad first dir g
+  local -a forges owners
+  mine=$'\n'$(
+    git config -f "$(reg "$PRIMARY")" --get-all identity.org 2>/dev/null
+    git config -f "$(reg "$PRIMARY")" --get identity.github 2>/dev/null
+  )$'\n'
+  mine=$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$mine")
+  want_email=$(git config -f "$HOME/.config/git/identity/$PRIMARY.gitconfig" --get user.email 2>/dev/null)
+  want_name=$(git config -f "$HOME/.config/git/identity/$PRIMARY.gitconfig" --get user.name 2>/dev/null)
+  sec "Guards  ${D}another identity's repository outside its directories${N}"
+  for f in "${REG_FILES[@]}"; do
+    id=$(basename "$f" .conf)
+    [[ $id != "$PRIMARY" ]] || continue
+    mapfile -t forges < <(forges_of "$id")
+    mapfile -t owners < <(
+      git config -f "$f" --get-all identity.org 2>/dev/null
+      git config -f "$f" --get identity.github 2>/dev/null
+    )
+    n=0 bad=0 first=''
+    g=$HOME/.config/git/guard/$id.gitconfig
+    for owner in "${owners[@]}"; do
+      [[ -n $owner && $mine != *$'\n'"$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$owner")"$'\n'* ]] || continue
+      for fg in "${forges[@]}"; do
+        [[ $owner != "$(git config -f "$f" --get identity.github 2>/dev/null)" || $fg == github.com ]] || continue
+        for u in "git@$fg:$owner/doctor-probe.git" "ssh://git@$fg:2222/$(LC_ALL=C tr '[:lower:]' '[:upper:]' <<<"$owner")/doctor-probe.git" \
+          "https://x@$fg/$owner/doctor-probe.git" "$fg:$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$owner")/doctor-probe" \
+          "git@$fg:/$owner/doctor-probe.git" "https://$fg//$owner/doctor-probe.git"; do
+          n=$((n + 1))
+          first=${first:-$u}
+          p=$TMP/guard-$id-$n
+          git init -q "$p"
+          git -C "$p" remote add origin "$u"
+          if [[ $(git -C "$p" config --get dotfiles.blocked) != "$id" ]] \
+            || [[ $(git -C "$p" config --get user.email) == "$want_email" ]] \
+            || [[ $(git -C "$p" config --get user.name) == "$want_name" ]] \
+            || [[ $(git -C "$p" config --get dotfiles.scope) != blocked ]] \
+            || [[ -n $(git -C "$p" config --get-all credential.helper | tail -n1) ]] \
+            || git -C "$p" commit -q --allow-empty -m probe >/dev/null 2>&1 \
+            || [[ -n $(offered -P "$(tag_of "$(git -C "$p" config --get core.sshCommand)")" "$fg") ]]; then
+            fail "a repository of '$id' outside its directories (remote $u) is not blocked: it would commit or push as '$PRIMARY'"
+            bad=1
+          elif [[ -n $GH_WRAPPER && $(gh_explain "$p" pr list) != blocked:* ]]; then
+            fail "gh in a repository of '$id' outside its directories (remote $u) is not blocked: $(gh_explain "$p" pr list)"
+            bad=1
+          fi
+        done
+      done
+    done
+    # The guard must declare its helper reset: the effective value alone would
+    # pass on a machine that has no global helper yet.
+    if ((n)) && ! { git config -f "$g" --get credential.helper >/dev/null 2>&1 && [[ -z $(git config -f "$g" --get credential.helper) ]]; }; then
+      fail "the guard of '$id' does not reset credential.helper (needs: helper = <empty>) — is not blocked over HTTPS"
+      bad=1
+    fi
+    # Inside its own directory the same remote is that identity's, not blocked:
+    # the directories come after the guards.
+    dir=$(expand "$(git config -f "$f" --get identity.dir)")
+    if ((n)) && [[ -d $dir ]]; then
+      p=$(mktemp -d "${dir%/}/.dotfiles-doctor.XXXXXX")
+      PROBES+=("$p")
+      git init -q "$p"
+      git -C "$p" remote add origin "$first"
+      if [[ -n $(git -C "$p" config --get dotfiles.blocked) || $(git -C "$p" config --get dotfiles.identity) != "$id" ]]; then
+        fail "a repository of '$id' inside its own directory is blocked or not '$id' — the guards must come before the directories"
+        bad=1
+      fi
+    fi
+    if ((n == 0)); then
+      info "'$id' declares no org or github of its own: its repositories outside its directories are not recognised"
+    elif ((!bad)); then
+      pass "'$id': its repositories outside its directories are blocked ($n remote forms: no commit, no key, not the primary's name or e-mail)"
+    fi
+  done
 }
 
 # ═══ GitHub CLI ═══════════════════════════════════════════════════════════
@@ -271,8 +434,18 @@ check_gh() {
       fail "a shell runs '$r' for gh, not the wrapper — ~/.local/bin must precede it on PATH"
     fi
   fi
-  r=$(gh_explain "$TMP/norepo" repo list)
-  if [[ $r == passthrough:* ]]; then pass "outside identity dirs gh uses its active account"; else fail "outside identity dirs: $r"; fi
+  local want d
+  want=$([[ -z $PRIMARY ]] || git config -f "$(reg "$PRIMARY")" --get identity.github 2>/dev/null)
+  # Outside every identity directory: the primary's account (ADR 0048), in a
+  # repository (its git config) and before a clone (identities.tsv).
+  for d in "$TMP/norepo" "$TMP/outside"; do
+    r=$(gh_explain "$d" repo list)
+    if [[ -n $want ]]; then
+      if [[ $r == "account: $want "* ]]; then pass "outside identity dirs gh runs as the primary's account $want ($([[ $d == */norepo ]] && echo 'no repository' || echo 'in a repository'))"; else
+        fail "outside identity dirs gh: '$r', expected the primary's account $want"
+      fi
+    elif [[ $r == passthrough:* ]]; then pass "outside identity dirs gh uses its active account"; else fail "outside identity dirs: $r"; fi
+  done
 }
 
 # ═══ Identities (discovered from includeIf) ═══════════════════════════════
@@ -291,6 +464,8 @@ discover_identities() {
         ;;
       *) continue ;;
     esac
+    # The primary identity's "gitdir:/" (every repository): checked by check_primary.
+    [[ $val != */primary.gitconfig ]] || continue
     if [[ $pat != */ ]]; then
       fail "includeIf \"$cond\" has no trailing / → it matches no repository"
       continue
@@ -374,18 +549,20 @@ check_identity() {
 
   tag=$(tag_of "$sc")
   if [[ -z $tag ]]; then
-    # The default identity must SET "ssh" explicitly: otherwise a default
-    # directory nested in a tagged one would inherit the parent's tag and key.
-    if [[ $sc == ssh ]]; then pass "default route, explicit no-tag (core.sshCommand = ssh)"; else
-      fail "default identity must set core.sshCommand = ssh (found '${sc:-unset}')"
-    fi
-    for fg in "${forges[@]}"; do expect_keys "$kname" "$fg"; done
+    # Every identity carries its tag: one without would inherit the plain
+    # route, or a parent directory's tag and key (ADR 0013, 0048).
+    fail "identity must set core.sshCommand = ssh -P <tag> (found '${sc:-unset}')"
   else
     TAGGED+=("$tag|${forges[*]}")
     info "core.sshCommand = $sc  (tag: $tag)"
     for fg in "${forges[@]}"; do
       expect_keys "$kname" -P "$tag" "$fg"
     done
+  fi
+  if [[ $id == "$ROUTE" ]]; then
+    # The plain route (ssh <forge>, no tag): this machine's primary identity.
+    for fg in "${forges[@]}"; do expect_keys "$kname" "$fg"; done
+  else
     # Both: the identity file must DECLARE the reset (an empty value, exit 0),
     # and the effective last helper must be empty. Checking only the effective
     # value passes on a machine that has no global helper *yet*.
@@ -540,7 +717,7 @@ check_agent() {
 # ═══ Online ═══════════════════════════════════════════════════════════════
 check_online() {
   local login row file id t fg r
-  local -a forges
+  local -a forges seen=()
   sec "Online"
   if [[ -n $GH_REAL ]]; then
     while read -r login; do
@@ -553,14 +730,19 @@ check_online() {
     done < <(for f in "${REG_FILES[@]}"; do git config -f "$f" --get-all identity.github 2>/dev/null; done | sort -u)
   fi
   hi() { ssh "${SSHF[@]}" -o BatchMode=yes -T "$@" </dev/null 2>&1 | grep -Eo 'Hi [^!]+|Welcome to GitLab, @[^!]+|logged in as [^.]+|authenticated via [^.]+' | head -1; }
-  # Default identity: its forges without a tag; tagged identities: -P <tag>.
+  # Every identity through its tag; the plain route's owner also without one.
   for row in "${IDS[@]}"; do
     file=${row#*|}
     id=$(basename "$file" .gitconfig)
     t=$(tag_of "$(git config -f "$file" --get core.sshCommand)")
     mapfile -t forges < <(forges_of "$id")
     for fg in "${forges[@]}"; do
-      if [[ -n $t ]]; then r=$(hi -P "$t" "$fg"); else r=$(hi "$fg"); fi
+      if [[ $id == "$ROUTE" ]] && [[ " ${seen[*]} " != *" $fg "* ]]; then
+        seen+=("$fg")
+        r=$(hi "$fg")
+        if [[ -n $r ]]; then pass "ssh $fg (plain route, $id) → $r"; else fail "ssh $fg (plain route, $id) → no authentication (key not registered / not unlocked?)"; fi
+      fi
+      r=$(hi -P "$t" "$fg")
       if [[ -n $r ]]; then pass "$id @ $fg → $r"; else fail "$id @ $fg → no authentication (key not registered / not unlocked?)"; fi
     done
   done
@@ -573,6 +755,8 @@ main() {
   check_files
   check_git_global
   check_gh
+  # After check_gh: the guards' probes ask the gh wrapper too.
+  [[ -z $PRIMARY ]] || check_guards
   check_identities
   check_ssh_routes
   check_host_keys

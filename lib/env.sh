@@ -119,6 +119,23 @@ _local_env_append() {
   )
 }
 
+# local_env_set NAME VALUE — set NAME=VALUE in local.env, replacing any line
+# for NAME. The new file is written beside it (mode 600) and moved over it: an
+# interruption leaves the old file whole, never half a file of e-mails.
+local_env_set() {
+  local tmp
+  if [[ ! -f $DOTFILES_LOCAL_ENV ]]; then
+    _local_env_append "$1" "$2"
+    return 0
+  fi
+  tmp=$(mktemp "$DOTFILES_LOCAL_ENV.XXXXXX")
+  {
+    grep -v "^[[:space:]]*$1=" "$DOTFILES_LOCAL_ENV" || true
+    printf '%s=%s\n' "$1" "$2"
+  } >"$tmp"
+  mv -f -- "$tmp" "$DOTFILES_LOCAL_ENV"
+}
+
 # require_var NAME — ensure NAME is set to a real value. Interactive apply:
 # prompt and persist. Anything else (dry-run, check, no TTY): fail closed.
 # A value still equal to the placeholder in local.env.example is rejected —

@@ -2,7 +2,7 @@
 
 Linux workstation configuration (Ubuntu 26.04), built to be **verifiable**: every module installs idempotently, and a doctor proves that the result behaves as designed — on demand, every month, and in a form machines can read.
 
-- **The directory decides who you are.** Under `~/Workspace/clients/<client>/`, Git commits, SSH pushes, commit signatures, `gh` and the prompt all use that client's identity. Under `~/Workspace/personal/` they use yours, and anywhere else commits are refused. Any number of accounts and forges.
+- **The directory decides who you are.** Under `~/Workspace/clients/<client>/`, Git commits, SSH pushes, commit signatures, `gh` and the prompt all use that client's identity. Under `~/Workspace/personal/` they use yours. Anywhere else, the identity this machine belongs to (yours on your laptop, the company's on a company laptop), or nobody if you choose strict; a client's repository outside the client's directory is refused. Any number of accounts and forges.
 - **Your data stays apart from the engine.** Identities, hosts and forge pins live in profile layers: yours, and optionally an organisation's in front of it.
 - **Secrets without plaintext.** Per-project `.env.age` files, encrypted with age, are decrypted by direnv straight into the environment.
 - **A fast, plain shell.** zsh starts in about 20 ms ([measured](docs/zsh.md#performance)). It comes with fzf, zoxide, direnv, Node selected per directory, and a prompt that shows the active identity.
@@ -27,7 +27,7 @@ bash <(curl -fsSL https://github.com/hoangthaininh/dotfiles/releases/latest/down
   --dir ~/Workspace/personal/dotfiles
 ```
 
-- `--dir` is where the engine goes. Put it inside your personal identity's directory, so that commits to the engine are signed as you. Outside every identity directory (the default, `~/.local/share/dotfiles`) commits are refused.
+- `--dir` is where the engine goes. Put it inside your personal identity's directory, so that commits to the engine are signed as you. Outside every identity directory (the default, `~/.local/share/dotfiles`) it commits as the machine's primary identity, or not at all with `--primary none`.
 - It runs only a release whose tag a known key signed, and every step resumes: after a failure or an interruption, run the same command again.
 - Headless machines (servers, containers) are detected; `--headless` / `--desktop` override it. `--help` lists every option; [what it does, step by step](docs/guide.md#in-one-command).
 
@@ -35,10 +35,11 @@ It asks for what only you can give, in this order:
 
 1. your `sudo` password (packages: the only step that uses `sudo`);
 2. a GitHub login in the browser, to clone your private profile;
-3. a passphrase for each identity's new SSH key;
-4. each identity's e-mail, if the profile does not hold it;
-5. whether to add each key to its GitHub account (authentication and signing; `gh` must be logged in to that account);
-6. your password, to make zsh your login shell.
+3. which identity this machine belongs to: it commits everywhere outside the other identities' directories (`--primary <id>|none`);
+4. a passphrase for each identity's new SSH key;
+5. each identity's e-mail, if the profile does not hold it;
+6. whether to add each key to its GitHub account (authentication and signing; `gh` must be logged in to that account);
+7. your password, to make zsh your login shell.
 
 At the end it lists what is left for you.
 Unattended (`--yes`, for provisioning) it asks nothing and lists the rest instead; the e-mails must then be in the profile or in `~/.config/dotfiles/local.env` beforehand, or the install step stops and names the missing one.
@@ -82,6 +83,7 @@ sudo apt install -y $(./install --deps)   # packages the modules use (--headless
 ./doctor  [--sign] [--online] [--no-systemd] [--json] [--version] [module...]
 ./restore --list | [-n] <run>     # undo an install
 dotfiles identity add | list | remove <id>   # identities by questions (or flags)
+dotfiles identity primary [<id>|none] | which [path]     # this machine's identity; who commits where, and why
 dotfiles secrets init | edit [file] | recipients [file]   # age-encrypted .env files
 dotfiles doctor identity [--online] [--sign]             # the SSH + Git identities alone
 make check                        # lint + all tests: required before every commit (check-fast: pre-push)
@@ -94,7 +96,7 @@ make release / make publish       # cut a release (version from CHANGELOG.md), t
 | `./install --check` | Exits 1 if anything on this machine differs from the repo (drift). |
 | `./restore` | Puts back every file an install run replaced. What is there now is backed up first, so a restore can itself be undone. The newest 20 runs are kept. |
 | `./doctor` | Runs `install --check`, then every module's invariant checks. `--online` authenticates against the forges and checks the `gh` logins. `--sign` makes a signed test commit per identity. `--json` prints one machine-readable report on stdout ([schema](docs/healthcheck.md#machine-readable-report-fleets)). Exit 0: nothing failed. |
-| `dotfiles` | **The** command on your `PATH`, for everything the engine does ([ADR 0047](docs/adr/0047-one-command.md)): `install`, `doctor`, `restore`, `update`, `version`; identities (`identity add` asks for a name and an e-mail and derives the rest, `list`, `register`, `remove`, which keeps old signatures verifiable; [ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md)); and `secrets`: your age identity and encrypted `.env.age` files, whose plaintext exists only in memory, only while you edit ([secrets.md](docs/secrets.md)). |
+| `dotfiles` | **The** command on your `PATH`, for everything the engine does ([ADR 0047](docs/adr/0047-one-command.md)): `install`, `doctor`, `restore`, `update`, `version`; identities (`identity add` asks for a name and an e-mail and derives the rest, `list`, `register`, `remove`, which keeps old signatures verifiable; [ADR 0036](docs/adr/0036-dotfiles-cli-identity-wizard.md); `primary` and `which`, [ADR 0048](docs/adr/0048-primary-identity-per-machine.md)); and `secrets`: your age identity and encrypted `.env.age` files, whose plaintext exists only in memory, only while you edit ([secrets.md](docs/secrets.md)). |
 
 Only one `./install` or `./restore` runs at a time; `--check`, `--dry-run` and the doctor wait for it.
 
@@ -103,7 +105,7 @@ Only one `./install` or `./restore` runs at a time; `--check`, `--dry-run` and t
 | Module | What it manages | Guide |
 |---|---|---|
 | `ssh` | `~/.ssh/config` with safe defaults, pinned forge host keys (the engine's and the profiles'), extra hosts (templates or machine-local files, both checked), gcr as the only agent | [ssh-git.md](docs/ssh-git.md) |
-| `git` | Defaults, SSH commit signing, no global identity; delta as the pager while it is installed | [ssh-git.md](docs/ssh-git.md#reading-diffs-delta) |
+| `git` | Defaults, SSH commit signing, no identity of its own (the identity module gives them); delta as the pager while it is installed | [ssh-git.md](docs/ssh-git.md#reading-diffs-delta) |
 | `identity` | Profile identities → SSH routes, Git identities (written by git itself, escaped), `includeIf`, allowed signers; `gh` follows the directory | [ssh-git.md](docs/ssh-git.md) |
 | `zsh` | Shared `~/.config/zsh`, a managed block in the local `~/.zshrc`; Node per directory; fzf, zoxide, direnv, eza, bat | [zsh.md](docs/zsh.md) |
 | `starship` | Prompt: any font, terminal-theme colours, the repo's identity | [zsh.md](docs/zsh.md#prompt) |

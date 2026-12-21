@@ -57,8 +57,10 @@ Out of scope: the forges' own security, the operating system and its packages, f
 
 | Threat | Control | Evidence |
 |---|---|---|
-| A commit outside every identity directory uses a guessed identity | No global identity; `user.useConfigOnly = true` | Mutant *global user.email* |
-| A nested or sibling directory takes the wrong identity | `includeIf` ordered by directory depth; the default identity resets the tag | Mutants *includeIf in file-name order*, *includeIf without slash*, *default identity inherits a tag*; `tests/multi-account.test.sh` |
+| A commit outside every identity directory uses a guessed identity | Who-commits keys come only from generated identity files (the doctor checks where each comes from); `user.useConfigOnly = true`; outside the directories only the primary identity the machine chose, or none (ADR 0048) | Mutants *global user.email*, *primary included after the directories*; `tests/primary.test.sh` |
+| A client's repository outside its directory commits or pushes as the primary identity | A guard per declared owner (`org`, `github`), in any URL form and case: no signing key, no route, a blocked name; `gh` refuses. Residual: an undeclared owner, a repository without a remote yet, a `pushurl`, a git implementation without `hasconfig:` | Mutants *guard not generated*, *guard in one case only*, *guard lends the primary's name*, *gh: guard ignored* |
+| A tool reads the primary identity in a client's directory before `git init` | The primary applies in repositories only (`includeIf "gitdir:/"`) | Mutant *primary in every directory, not only repositories* |
+| A nested or sibling directory takes the wrong identity | `includeIf` ordered by directory depth; every identity sets its own tag, account and scope; the primary's rewrites and extra settings stay in its directories | Mutants *includeIf in file-name order*, *includeIf without slash*, *identity sshCommand not set*, *identity: empty gh account not declared*, *primary's rewrites everywhere*; `tests/multi-account.test.sh` |
 | A global credential helper authenticates HTTPS as another account | Each tagged identity resets `credential.helper` | Mutant *credential helper kept* |
 | `gh` acts as whichever account was last active | The `gh` wrapper takes the directory's account token per process; it fails closed if that account is not logged in | Mutants *gh: wrapper ignores the directory*, *gh: no identity outside a repo*; `tests/gh.test.sh` |
 

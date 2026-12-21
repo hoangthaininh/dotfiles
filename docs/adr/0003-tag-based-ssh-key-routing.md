@@ -1,6 +1,6 @@
 # 0003. Choose SSH keys by tag, never by URL
 
-- Status: Accepted; amended by 0023 (no `<forge>-<tag>` aliases; `IdentityFile none`)
+- Status: Accepted; amended by 0023 (no `<forge>-<tag>` aliases; `IdentityFile none`) and 0048 (every identity tagged; the plain route is the machine's primary identity's)
 - Date: 2026-12-17
 
 ## Context

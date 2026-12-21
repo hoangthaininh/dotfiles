@@ -5,7 +5,7 @@
 | [0001](0001-bash-installer.md) | A small bash installer instead of stow or chezmoi | Accepted |
 | [0002](0002-module-boundaries.md) | Modules `ssh`, `git`, `identity`; identities in a registry | Accepted |
 | [0003](0003-tag-based-ssh-key-routing.md) | Choose SSH keys by tag, never by URL | Accepted |
-| [0004](0004-fail-closed-git-identity.md) | No global Git identity; `~/.gitconfig` is the local layer | Accepted |
+| [0004](0004-fail-closed-git-identity.md) | No global Git identity; `~/.gitconfig` is the local layer | Superseded by 0048 |
 | [0005](0005-machine-local-data.md) | Machine-local data outside the repo (`local.env`) | Accepted |
 | [0006](0006-render-ssh-files.md) | Render `~/.ssh` files, never symlink them | Accepted |
 | [0007](0007-pinned-forge-host-keys.md) | Pin forge host keys in the repo | Accepted |
@@ -49,6 +49,7 @@
 | [0045](0045-case-insensitive-identity-directories.md) | Identity directories on a disk that ignores case | Accepted |
 | [0046](0046-macos-modules.md) | macOS: the modules, ported | Accepted |
 | [0047](0047-one-command.md) | One command: `dotfiles` | Accepted |
+| [0048](0048-primary-identity-per-machine.md) | A primary identity per machine, with a guard for other identities' repositories | Accepted |
 
 New ADR: copy [0000-template.md](0000-template.md). See [conventions](../conventions.md#decisions-adrs).
 

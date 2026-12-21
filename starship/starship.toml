@@ -11,7 +11,9 @@
 #   so the same file works on dark and light backgrounds.
 # - Explicit module list (no $all): fast, and stable across starship upgrades.
 # - "as <identity>" comes from `dotfiles.identity`, set per directory by the
-#   identity module; a repository without a git email shows "no identity".
+#   identity module ("as <identity>*": the machine's primary identity, outside
+#   every identity directory); a repository without a git email shows "no
+#   identity", one of another identity outside its directories "blocked".
 
 add_newline = true
 command_timeout = 500   # ms; a slow version probe is dropped, the prompt never hangs
@@ -29,6 +31,7 @@ $git_commit\
 $git_state\
 $git_status\
 ${custom.identity}\
+${custom.identity_blocked}\
 ${custom.identity_missing}\
 $direnv\
 $nodejs\
@@ -118,15 +121,27 @@ behind = '↓${count} '
 diverged = '↑${ahead_count}↓${behind_count} '
 up_to_date = ''
 
-# The identity a commit here will carry (identity module, docs/ssh-git.md).
+# The identity a commit here will carry (identity module, docs/ssh-git.md):
+# "as personal" from its directory, "as personal*" from this machine's primary
+# identity, outside every identity directory (ADR 0048).
 [custom.identity]
 description = 'Git identity of the repository (dotfiles.identity)'
-command = 'git config --get dotfiles.identity'
+command = 'i=$(git config --get dotfiles.identity) || exit 0; [ "$(git config --get dotfiles.scope)" = primary ] && i="$i*"; printf %s "$i"'
 require_repo = true
 when = true
 shell = ['sh']
 format = '([as](muted) [$output]($style) )'
 style = 'bold identity'
+
+# Another identity's repository outside its directories: commits are refused (ADR 0048).
+[custom.identity_blocked]
+description = 'Warn when the repository belongs to another identity (a guard)'
+command = 'git config --get dotfiles.blocked'
+require_repo = true
+when = 'test -n "$(git config --get dotfiles.blocked)"'
+shell = ['sh']
+format = '[blocked: belongs to $output]($style) '
+style = 'bold error'
 
 # No user.email resolves here: a commit would be refused (user.useConfigOnly).
 [custom.identity_missing]
