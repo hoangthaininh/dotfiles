@@ -36,12 +36,15 @@ Outside any repository git gives no identity, whatever the choice: a tool that r
 **Generated git config, in this order** (`~/.config/git/identities.gitconfig`; later entries win):
 
 1. `[includeIf "gitdir:/"]` (`gitdir/i:/` on macOS) → `~/.config/git/primary.gitconfig`: the primary's name, e-mail, signing key, `core.sshCommand`, `dotfiles.identity`/`github`/`blocked`, `dotfiles.scope = primary`, and its HTTPS push rewrites. **Not** its organisations' `insteadOf` rewrites nor its extra settings: those cannot be reset by another directory's identity, and stay in the primary's own directories.
-2. One **guard** per other identity: `[includeIf "hasconfig:remote.*.url:<pattern>"]` → `~/.config/git/guard/<id>.gitconfig`, four patterns per forge and owner it declares (`org`, its `github` login on github.com), in any case: `*://*<forge>*/<owner>/**` (every scheme, user and port) and `*<forge>:<owner>/**` (the scp form, with or without a user), each also with the path's leading slash (`git@host:/owner/`, `https://host//owner/`), which the forges accept. An owner the primary declares too is not guarded: the repository may be the primary's as much as the other's. The guard stops the commit and the transport, and lends nothing of the primary:
-   - `user.signingkey` names a file that cannot exist and says which identity the repository belongs to and where to move it: signing fails with that text;
-   - `user.name`/`user.email` name the blocked identity (`<id>.repository-outside-its-directory@blocked.invalid`), so even `--no-gpg-sign` records neither the primary's name nor its e-mail;
-   - `core.sshCommand = ssh -P dotfiles.blocked`: no route matches, no key is offered;
-   - `dotfiles.blocked = <id>` (the prompt says so and `gh` refuses to run), `dotfiles.identity`/`dotfiles.github` empty, `dotfiles.scope = blocked`, `credential.helper` empty.
+2. One **guard** per other identity: `[includeIf "hasconfig:remote.*.url:<pattern>"]` → `~/.config/git/guard/<id>.gitconfig`, four patterns per forge and owner it declares (`org`, its `github` login on github.com), in any case: `*://*<forge>*/<owner>/**` (every scheme, user and port) and `*<forge>:<owner>/**` (the scp form, with or without a user), each also with the path's leading slash (`git@host:/owner/`, `https://host//owner/`), which the forges accept. An owner the primary declares too is not guarded: the repository may be the primary's as much as the other's. The guard stops the commit and the transport, and lends nothing of the primary (see below).
 3. `[includeIf "gitdir:<dir>/"]` per directory, shallowest first (ADR 0013): the most specific directory still wins, over the primary and over a guard. A client's repository inside the **primary's own directory** therefore commits as the primary, as it did before this ADR: the directory is the rule.
+
+What a guard file sets:
+
+- `user.signingkey` names a file that cannot exist and says which identity the repository belongs to and where to move it: signing fails with that text;
+- `user.name`/`user.email` name the blocked identity (`<id>.repository-outside-its-directory@blocked.invalid`), so even `--no-gpg-sign` records neither the primary's name nor its e-mail;
+- `core.sshCommand = ssh -P dotfiles.blocked`: no route matches, no key is offered;
+- `dotfiles.blocked = <id>` (the prompt says so and `gh` refuses to run), `dotfiles.identity`/`dotfiles.github` empty, `dotfiles.scope = blocked`, `credential.helper` empty.
 
 Guards are generated only when a primary is set: in strict mode a guard would *give* a repository an e-mail.
 
