@@ -26,3 +26,5 @@ id_rsa*
 
 # Tools
 **/.claude/settings.local.json
+# Claude Code's record of the files it wrote in a project
+**/.claude/.cc-writes/

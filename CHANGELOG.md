@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - Extra settings in an identity file may no longer set `user.*`, `author.*` or `committer.*`: `author.email` would win over the identity's e-mail.
 - The doctor fails when a who-commits key (`user.*`, `author.*`, `committer.*`, `core.sshCommand`, `commit.gpgsign`, a credential helper) comes from `~/.gitconfig`, which git reads after the identities, or `user.*`/`author.*`/`committer.*` from the system's git config, and when `GIT_AUTHOR_*`/`GIT_COMMITTER_*` is set; a credential helper in the system's config (macOS) is a warning.
 - `dotfiles identity remove` refuses the machine's primary identity: choose another first (`dotfiles identity primary`).
+- The global git ignore file also ignores `.claude/.cc-writes/`, where Claude Code records the files it wrote in a project.
 
 ### Fixed
 
