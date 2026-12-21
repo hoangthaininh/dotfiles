@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Changed
 
 - **Breaking:** `dotfiles` is the only command the engine installs (ADR 0047). `git-ssh-doctor` is now `dotfiles doctor identity` (same `--online` and `--sign`), and `age-env` is now `dotfiles secrets init|edit|recipients`. `./install` removes the old links.
@@ -214,7 +216,8 @@ First public release.
 
 Before 0.1.0 the engine was developed in a private repository, together with its owner's data; that history is not published.
 
-[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.12...HEAD
+[Unreleased]: https://github.com/hoangthaininh/dotfiles/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.12...v0.3.0
 [0.2.12]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/hoangthaininh/dotfiles/compare/v0.2.9...v0.2.10
