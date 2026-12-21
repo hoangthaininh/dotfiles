@@ -30,6 +30,10 @@ assert_eq "$(probe "$W/personal/r")" "personal@test.invalid|ssh|" "default neste
 assert_eq "$(probe "$W/misc/r")" "ws@test.invalid|ssh -P ws|" "catch-all covers the rest of ~/Workspace"
 assert_eq "$(probe "$HOME/src/acme/r")" "acme@test.invalid|ssh -P acme|input" "second dir + extra git settings"
 assert_eq "$(probe "$W/clients/acme/r")" "acme@test.invalid|ssh -P acme|input" "first dir + extra git settings"
+# oss has no GitHub account; its parent globex has one: gh must not run as it.
+assert_eq "$(git -C "$W/clients/globex/oss/r" config dotfiles.github)" "" "nested identity without github inherits no account"
+assert_eq "$(cd "$W/clients/globex/oss/r" && DOTFILES_GH_EXPLAIN=1 "$repo/bin/gh-identity" pr list)" \
+  "passthrough: identity oss has no github account" "gh in a nested identity without github"
 
 # Self-hosted forge: routed by tag, host key only from the pinned file.
 grep -q "^identityfile $HOME/.ssh/id_ed25519_acme$" < <(ssh -F "$SSH_CONFIG" -G -P acme git.acme.test </dev/null 2>/dev/null) \

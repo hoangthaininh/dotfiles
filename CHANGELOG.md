@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Fixed
 
 - `dotfiles install|doctor|restore` left an empty temporary directory behind at every run.
+- An identity without a `github` account, nested in the directory of one with an account, inherited that account: `gh` ran as the other identity in its repositories. Every identity now declares its account, empty when it has none, and the doctor checks it.
 
 ### Upgrading
 

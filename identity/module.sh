@@ -170,7 +170,9 @@ _identity_generate() {
   # Which identity a repository resolves to, for tools (the prompt) and the doctor.
   git config -f "$g" dotfiles.identity "$id"
   # The GitHub account gh uses in these directories (bin/gh-identity, ADR 0018).
-  [[ -z $github ]] || git config -f "$g" dotfiles.github "$github"
+  # Written even when empty: an identity nested in another's directory must
+  # not inherit that identity's account through the earlier include.
+  git config -f "$g" dotfiles.github "$github"
   if [[ -n $tag ]]; then
     printf '# Every git ssh operation in this identity'\''s directories carries tag "%s" -> ssh picks %s.\n' "$tag" "$key" >>"$g"
     git config -f "$g" core.sshCommand "ssh -P $tag"

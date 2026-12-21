@@ -351,7 +351,13 @@ check_identity() {
       if [[ $r == "account: $want_gh "* ]]; then pass "gh outside a repo here (gh repo clone) runs as $want_gh"; else fail "gh outside a repo here: '$r', expected account $want_gh"; fi
     fi
   else
-    info "no identity.github: gh here uses its active account"
+    # Declared empty, and empty here: a parent directory's identity included
+    # earlier must not lend this one its account.
+    if git config -f "$file" --get dotfiles.github >/dev/null && [[ -z $(gc --get dotfiles.github) ]]; then
+      pass "no GitHub account here: gh uses its active account"
+    else
+      fail "no GitHub account here, yet dotfiles.github here is '$(gc --get dotfiles.github)' — an account inherited from another identity"
+    fi
   fi
   want_sc=$(git config -f "$file" --get core.sshCommand)
   sc=$(gc --get core.sshCommand)

@@ -45,6 +45,7 @@ tmux: prefix changed|tmux/tmux.conf|prefix is 'C-a'|s/^set -g prefix C-Space$/se
 tmux: config error|tmux/tmux.conf|do not load cleanly|$a set -g no-such-option 1
 tmux: no F12 nesting|tmux/tmux.conf|no F12 nesting toggle|/^bind -N "[^"]*" -T off F12/d
 identity: gh account not recorded|identity/module.sh|dotfiles.github here is|/dotfiles.github "$github"$/d
+identity: empty gh account not declared|identity/module.sh|an account inherited from another identity|s,^  git config -f "$g" dotfiles.github "$github"$,  [[ -z $github ]] || git config -f "$g" dotfiles.github "$github",
 gh: wrapper ignores the directory|bin/gh-identity|gh in a repo here:|s/--get dotfiles.github 2>/--get dotfiles.nosuchkey 2>/
 gh: no identity outside a repo|bin/gh-identity|gh outside a repo here:|s/^    row=$(lookup)$/    row=/
 gh: wrapper redirects gh auth|bin/gh-identity|gh auth is redirected|s/^    auth | help | version/    help | version/
